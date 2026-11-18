@@ -431,7 +431,7 @@ function scanStep(tr, now) {
   if (el > 14000) finishScan();
 }
 function finishScan() {
-  scan.on = false; scanView.hidden = true;
+  scan.on = false; scanView.hidden = true; const T0 = performance.now();
   if (scan.frames.length >= 12) {
     const fr = scan.frames;
     for (let pass = 0; pass < 2; pass++) {
@@ -448,7 +448,8 @@ function finishScan() {
     model = model.map(p => v.mul(p, s));
     scanned = true;
   }
-  resetFilters(); setOccluders(); fit = computeFit(); applyFit(); renderFitCard();
+  const T1 = performance.now(); resetFilters(); setOccluders(); const T2 = performance.now(); fit = computeFit(); applyFit(); renderFitCard();
+  window.__tryon.scanMs = { refine: T1 - T0, occ: T2 - T1, fit: performance.now() - T2 };
 }
 
 // ---------------------------------------------------------------- frame loop
@@ -628,8 +629,16 @@ $('downBtn').addEventListener('click', () => { nudge = Math.max(-5, nudge - .5);
 
 buildTris(); setOccluders(); fit = computeFit(); applyFit();
 if (POST_ON) { post = makePost(); assignLayers(); }
-const preload = QS.has('nopre') ? null : ensureMesh();   // preload while the start page is shown
-if (preload) preload.catch(e => console.error(e));
-window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, render: draw, resize, stats: () => ({ scanned }), perf, look, occ };
-if (QS.has("bench")) window.__tryon.bench = () => { const t = f => { const a = performance.now(); for (let i = 0; i < 20; i++) f(); return +((performance.now() - a) / 20).toFixed(2); }; const p = window.__tryon.pose.pts; return { light: t(() => adaptLight(bgCtx)), soft: t(() => { look.sigs.length = 0; measureSoft(bgCtx, p); }), env: t(() => roomEnv(bg, W, H)) }; };
+// perf2: compile the frame's shaders while the start page shows. Until v29 they were compiled on the first frame that showed
+// the glasses, right after the scan: ~180 ms in headless WebKit, seconds with software GL. The programs depend on the room
+// reflection's size and format, so a room map is made first from a plain grey picture (replaced by the camera's on its first frame).
+function warmUp() {
+  const a = performance.now(), g = document.createElement('canvas'); g.width = 64; g.height = 48; g.getContext('2d').fillStyle = '#777'; g.getContext('2d').fillRect(0, 0, 64, 48);
+  roomEnv(g, 64, 48);
+  const vis = head.visible; head.visible = true; head.updateMatrixWorld(true);
+  if (post) { camera.layers.set(L_DIRECT); renderer.compile(scene, camera); renderer.setRenderTarget(post.rt); camera.layers.set(L_RT); renderer.compile(scene, camera); renderer.setRenderTarget(null); renderer.compile(post.qs, post.qc); camera.layers.set(0); }
+  else renderer.compile(scene, camera);
+  head.visible = vis; window.__tryon.warmMs = performance.now() - a;
+}
+if (QS.has('warm')) setTimeout(warmUp, 0);   // test only (?warm=1): not yet shown to remove the freeze reliably
 initUI({ start, preload });
