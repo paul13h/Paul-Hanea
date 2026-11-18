@@ -268,14 +268,31 @@ function setArmEnd(temples, tees, ear) {
 }
 
 export function buildTomFord() {
-  const acetate = new THREE.MeshPhysicalMaterial({ color: 0x0a0a0b, roughness: .22, metalness: 0, clearcoat: 1, clearcoatRoughness: .025, envMapIntensity: .55 });   // glossy black, like the real frame
-  // polished silver: a little emissive so it stays bright silver like the real T instead of mirroring the skin (pinkish)
-  const metal = new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: .16, envMapIntensity: 1.0, emissive: 0x3c3d40 });
+  // v29 (polish 2): the real acetate is black with sharp, bright streaks along the rim bevels (IMG_1403/1410/1411), not a grey
+  // sheen. v28 had one glossy layer at roughness .22 over the whole frame at 55% of the room light: a soft grey film everywhere.
+  // Now: a dim, rougher base (specular .35, roughness .35) under a sharp clear coat (roughness .015) at the room's full strength,
+  // so the room's bright parts (HDR) come out as thin streaks on the rounded bevels and the flat faces stay dark.
+  // Default / ?m28=1: v28 materials; ?look=29: these. Test: ?br= base roughness, ?bs= base specular, ?cr= coat roughness, ?ai= room strength.
+  // round 2 is off by default until checked live: ?look=29 turns all of it on (materials, lens, room, black floor, exposure)
+  const MQ = new URLSearchParams(location.search), M28 = MQ.get('look') !== '29' || MQ.get('m28') === '1';
+  const acetate = M28 ? new THREE.MeshPhysicalMaterial({ color: 0x0a0a0b, roughness: .22, metalness: 0, clearcoat: 1, clearcoatRoughness: .025, envMapIntensity: .55 })
+    : new THREE.MeshPhysicalMaterial({ color: 0x060607, roughness: +(MQ.get('br') ?? .3), specularIntensity: +(MQ.get('bs') ?? 1), metalness: 0, clearcoat: 1, clearcoatRoughness: +(MQ.get('cr') ?? .015), envMapIntensity: +(MQ.get('ai') ?? 1.3) });
+  // polished silver: a little emissive so it stays bright silver like the real T instead of mirroring the skin (pinkish).
+  // v29: smoother (.08) and less emissive, so it shows the room's highlights like the real T's; the crossbar is rounded (below)
+  const metal = M28 ? new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: .16, envMapIntensity: 1.0, emissive: 0x3c3d40 })
+    : new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: +(MQ.get('tr') ?? .08), envMapIntensity: 1.15, emissive: 0x26272a });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd9b46c, metalness: 1, roughness: .2 });   // kept for other colourways; this one has silver T's
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: .04, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: .18 });
+  // v29 lens: anti-reflection coated, as on Paul's frame (green-tinted reflections in IMG_1410). Straight on it reflects ~0.8%
+  // (greenish), at grazing angles up to ~half (slightly purple), on top of the usual Fresnel rise. v28 reflected a flat 0.7% of
+  // the 8-bit room; a plain 2% (round 1 test) put a green haze over the eyes. ?lr= strength, ?lr=0 / ?m28=1 old lens.
+  const LR = M28 ? 0 : +(MQ.get('lr') ?? 1);
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: LR ? .05 : .04, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: LR || .18 });
+  if (LR) { lensMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+    { float fr = pow(1. - saturate(abs(dot(geometryNormal, geometryViewDir))), 3.);
+      reflectedLight.indirectSpecular *= mix(vec3(.15, .24, .17), vec3(.5, .45, .56), fr); }`); }; lensMat.customProgramCacheKey = () => 'arlens'; }
   // same finish as the front: on Paul's real frame the arms catch the light just like the front does
-  const armAcetate = acetate.clone(); armAcetate.envMapIntensity = +(new URLSearchParams(location.search).get('ae') ?? .5); armAcetate.vertexColors = true; armAcetate.transparent = true;
-  const armMetal = metal.clone(); armMetal.emissive.setHex(0x6a6b6e);   // the line on the arm faces sideways and caught less light than the T: on the real arm it stands out as brightly
+  const armAcetate = acetate.clone(); armAcetate.envMapIntensity = +(MQ.get('ae') ?? (M28 ? .5 : acetate.envMapIntensity * .9)); armAcetate.vertexColors = true; armAcetate.transparent = true;
+  const armMetal = metal.clone(); armMetal.emissive.setHex(M28 ? 0x6a6b6e : 0x4a4b4e);   // the line on the arm faces sideways and caught less light than the T: on the real arm it stands out as brightly
   const armShade = armAcetate.clone(); armShade.envMapIntensity = .08; armShade.clearcoat = .3;
   // through a lens you see your own temple, never the arm (it runs behind the head's side):
   // the lens shapes mark the stencil, and the arms are not drawn where it is marked
@@ -298,7 +315,11 @@ export function buildTomFord() {
   const tees = {};
   for (const s of [-1, 1]) {
     const y = 14.6, zf = x => wrapZ(x) + .55;                      // measured on IMG_1410: crossbar 3.5 mm in from the edge
-    const cross = new THREE.Mesh(new THREE.BoxGeometry(.9, 4.8, .5), metal); cross.position.set(s * 66.9, y, zf(66.9)); cross.rotation.y = -Math.atan(wrapSlope(s * 66.9)); front.add(cross);
+    // v29: rounded edges (the same section as the stem), so it catches a highlight line like the real T instead of one flat colour
+    let cg = new THREE.BoxGeometry(.9, 4.8, .5);
+    if (!M28) { const cs = sweep(new THREE.LineCurve3(new THREE.Vector3(0, -2.4, 0), new THREE.Vector3(0, 2.4, 0)), 0, 1, 2, () => [.9, .5, 0, 0]);
+      cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cs.pos, 3)); cg.setIndex(cs.idx); cg.computeVertexNormals(); }
+    const cross = new THREE.Mesh(cg, metal); cross.position.set(s * 66.9, y, zf(66.9)); cross.rotation.y = -Math.atan(wrapSlope(s * 66.9)); front.add(cross);
     // the stem follows the corner's curve from the crossbar to the edge
     const sc = new THREE.CatmullRomCurve3([66.9, 68.1, 69.3, 70.5].map(x => new THREE.Vector3(s * x, 0, zf(x))));
     const sw = sweep(sc, 0, 1, 12, () => [1.0, .5, 0, 0], new THREE.Vector3(0, 1, 0)), sg = new THREE.BufferGeometry();

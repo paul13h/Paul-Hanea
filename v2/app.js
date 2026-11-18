@@ -22,9 +22,29 @@ scene.environment = studioEnv(renderer);
 // Reflections from the real room: the camera image, blurred and wrapped around the glasses, refreshed every second.
 const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128; const envX = envC.getContext('2d');
 const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null;
+// first and last picture column that is not a black bar (three rows of the drawn camera picture)
+function activeCols(w) {
+  if (!bg.width) return [0, w];
+  let a = bg.width, b = 0;
+  for (const f of [.3, .5, .7]) { const d = bgCtx.getImageData(0, bg.height * f | 0, bg.width, 1).data;
+    for (let x = 0; x < bg.width; x++) if (d[x * 4] + d[x * 4 + 1] + d[x * 4 + 2] > 24) { a = Math.min(a, x); b = Math.max(b, x + 1); } }
+  if (b - a < bg.width * .3) return [0, w];
+  return [a * w / bg.width, b * w / bg.width];
+}
 function roomEnv(img, w, h) {
   envX.filter = 'blur(6px)';
-  envX.drawImage(img, 0, 0, w, h * .7, -20, -10, 296, 92);              // room behind the camera, approximated by what it sees
+  if (ENV28) envX.drawImage(img, 0, 0, w, h * .7, -20, -10, 296, 92);              // room behind the camera, approximated by what it sees
+  else {
+    // v29: the room only, without the face in the middle of the picture. v28 stretched the whole picture round the glasses, so the
+    // frame's front, facing the camera, mirrored the user's own face: a warm brown sheen the real frame does not have (it mirrors
+    // the room in front of the user, here approximated by the walls on both sides of the head). Each side of the picture goes to
+    // its own side of the room (three's equirect: u .25-.75 is +x, the picture's right; the rest, wrapping round, -x), so a head
+    // turned towards a bright window reflects that window. ?env28=1: v28's room.
+    // Black bars (a letterboxed or padded camera picture, like the iPhone test clip) are left out: they are not part of the room.
+    const ys = [0, h * .7, -10, 92], [a, b] = activeCols(w), sw = (b - a) * .3;
+    envX.drawImage(img, b - sw, ys[0], sw, ys[1], 64, ys[2], 128, ys[3]);
+    envX.drawImage(img, a, ys[0], sw, ys[1], 192, ys[2], 128, ys[3]); envX.drawImage(img, a, ys[0], sw, ys[1], -64, ys[2], 128, ys[3]);
+  }
   envX.drawImage(img, 0, h * .55, w, h * .45, -20, 78, 296, 60);
   envX.filter = 'none';
   const g = envX.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(.35, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
@@ -40,7 +60,7 @@ function roomEnv(img, w, h) {
 // image as the room, the frame mirrored a dull grey everywhere instead. The brightest parts are now expanded (x up to 1 + HDR
 // at white, from luminance HDR_KNEE up) into a half-float image, on the GPU. ?hdr=0: the old 8-bit room.
 const HDR = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) ? +(QS.get('hdr') ?? 10) : 0;
-const HDR_KNEE = +(QS.get('hk') ?? .7);
+const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || QS.get('look') !== '29', ENV28 = QS.get('env28') === '1' || QS.get('look') !== '29';
 let hdrPass = null;
 function hdrEnv() {   // expands the canvas image into a half-float target on the GPU (no per-pixel work in JavaScript)
   if (!hdrPass) {
@@ -112,7 +132,13 @@ const skull = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), occMat); skull
 // ?post=0: old direct drawing. Off with ghost=1.
 const POST_ON = !QS.has('ghost') && QS.get('post') !== '0';
 // soft: multiplier on the measured camera blur (?soft=0 sharp); softpx=N fixes it at N px instead of measuring
-const SOFT = +(QS.get('soft') ?? 1), SOFT_PX = QS.has('softpx') ? +QS.get('softpx') : null, LIFT = +(QS.get('lift') ?? .85), GRAIN = +(QS.get('grain') ?? 1.5);
+// v29 (polish 2) black level as a floor instead of an addition: v28 added the camera's black to every pixel of the frame, so
+// highlights and the reflected room got lifted too, and in bright scenes the frame came out lighter than the real one (iPhone
+// imix 742: 71 vs 57). Now a soft floor, (c^n + floor^n)^(1/n): dark parts sit at the camera's black, highlights stay where they
+// were. ?lf=0: v28's addition (?lift default .85 then); ?lf=n sets the softness (default 2.5).
+const LOOK29 = QS.get('look') === '29';   // round 2 (polish), off by default until checked live
+const LF = +(QS.get('lf') ?? (LOOK29 ? 2.5 : 0));
+const SOFT = +(QS.get('soft') ?? 1), SOFT_PX = QS.has('softpx') ? +QS.get('softpx') : null, LIFT = +(QS.get('lift') ?? (LF ? 1 : .85)), GRAIN = +(QS.get('grain') ?? 1.5);
 const L_RT = 1, L_DIRECT = 2, BOX_ON = QS.get('box') !== '0';
 const look = { lift: new THREE.Vector3(), target: new THREE.Vector3(), seed: 0, sig: SOFT_PX ?? 1, sigs: [], skip: 0 };
 let post = null;
@@ -121,9 +147,9 @@ function makePost() {
   if (!ok) return null;
   const rt = new THREE.WebGLRenderTarget(2, 2, { type: QS.get('rtf') === '8' ? THREE.UnsignedByteType : THREE.HalfFloatType, samples: +(QS.get('rts') ?? 4), stencilBuffer: true, depthBuffer: true });
   const mat = new THREE.ShaderMaterial({
-    uniforms: { tex: { value: rt.texture }, px: { value: new THREE.Vector2(.5, .5) }, sig: { value: 0 }, lift: { value: look.lift }, grain: { value: GRAIN }, seed: { value: 0 } },
+    uniforms: { tex: { value: rt.texture }, px: { value: new THREE.Vector2(.5, .5) }, sig: { value: 0 }, lift: { value: look.lift }, grain: { value: GRAIN }, seed: { value: 0 }, lf: { value: LF } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `uniform sampler2D tex; uniform vec2 px; uniform float sig, grain, seed; uniform vec3 lift; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tex; uniform vec2 px; uniform float sig, grain, seed, lf; uniform vec3 lift; varying vec2 vUv;
       void main() {
         vec4 s = vec4(0.); float wsum = 0.;
         for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { float w = exp(-.5 * float(i * i + j * j)); s += w * texture2D(tex, vUv + vec2(i, j) * px * sig); wsum += w; }
@@ -133,7 +159,8 @@ function makePost() {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         float n = fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - .5;
-        gl_FragColor.rgb = lift + (1. - lift) * gl_FragColor.rgb + n * grain / 255.;
+        vec3 c = clamp(gl_FragColor.rgb, 0., 1.);
+        gl_FragColor.rgb = (lf > 0. ? pow(pow(c, vec3(lf)) + pow(lift, vec3(lf)), vec3(1. / lf)) : lift + (1. - lift) * c) + n * grain / 255.;
       }`,
     transparent: true, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
@@ -453,7 +480,9 @@ function adaptLight(ctx) {
   // match the frame's brightness to the room
   const d = ctx.getImageData(W * .25 | 0, H * .2 | 0, W * .5 | 0, H * .5 | 0).data; let s = 0, n = 0;
   for (let i = 0; i < d.length; i += 400) { s += .3 * d[i] + .6 * d[i + 1] + .1 * d[i + 2]; n++; }
-  const lum = s / n / 255; renderer.toneMappingExposure = Math.max(.75, Math.min(1.25, .7 + lum * .75));
+  // v29: with the room reflections taken from the camera image itself (already exposed by the camera) the exposure stays at 1:
+  // raising it in bright rooms (v28) brightened those reflections a second time. ?ex=1: v28's adaptive exposure.
+  const lum = s / n / 255; renderer.toneMappingExposure = EXP_ADAPT || !HDR ? Math.max(.75, Math.min(1.25, .7 + lum * .75)) : 1;
   // camera black level (v28): 1st percentile of the brightness, tinted a little like the whole picture (4th root of its colour
   // cast: the real frame in Paul's iPhone clip is almost neutral, rgb 57/54/53, in a warm picture, 149/140/128)
   const L = [], mean = [0, 0, 0];
@@ -627,6 +656,6 @@ buildTris(); setOccluders(); fit = computeFit(); applyFit();
 if (POST_ON) { post = makePost(); assignLayers(); }
 const preload = QS.has('nopre') ? null : ensureMesh();   // preload while the start page is shown
 if (preload) preload.catch(e => console.error(e));
-window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, render: draw, resize, stats: () => ({ scanned }), perf, look };
+window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, render: draw, resize, stats: () => ({ scanned }), perf, look, envCanvas: envC, get lookState() { return { post: !!post, hdr: HDR, sig: +look.sig.toFixed(2), black: Math.round(look.lift.y * 255), exposure: renderer.toneMappingExposure }; } };
 if (QS.has("bench")) window.__tryon.bench = () => { const t = f => { const a = performance.now(); for (let i = 0; i < 20; i++) f(); return +((performance.now() - a) / 20).toFixed(2); }; const p = window.__tryon.pose.pts; return { light: t(() => adaptLight(bgCtx)), soft: t(() => { look.sigs.length = 0; measureSoft(bgCtx, p); }), env: t(() => roomEnv(bg, W, H)) }; };
 initUI({ start, preload });
