@@ -48,10 +48,13 @@ function roomEnv(img, w, h) {
   }
   envX.drawImage(img, 0, h * .55, w, h * .45, -20, 78, 296, 60);
   envX.filter = 'none';
-  const g = envX.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(.35, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+  // SYN: strength of the made-up lights below (sky, ceiling lamp, two windows), added to every room whatever the camera shows.
+  // polish 3: on the laptop clip they put a bright white double line along the top edge of the frame that the real frame does
+  // not have (the top bevel mirrors the made-up sky at full HDR strength). ?syn= scales them (default 1, v31).
+  const g = envX.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, `rgba(255,255,255,${.35 * SYN})`); g.addColorStop(.35, 'rgba(255,255,255,0)'); g.addColorStop(.75, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
   envX.fillStyle = g; envX.fillRect(0, 0, 256, 128);
-  envX.fillStyle = 'rgba(255,255,255,.95)'; envX.fillRect(118, 6, 20, 14);   // a soft ceiling light for highlights on metal and gloss
-  envX.filter = 'blur(3px)'; envX.fillStyle = 'rgba(255,255,255,.75)'; envX.fillRect(150, 22, 44, 30); envX.fillRect(52, 26, 30, 24); envX.filter = 'none';   // windows / bright walls
+  envX.fillStyle = `rgba(255,255,255,${.95 * SYN})`; envX.fillRect(118, 6, 20, 14);   // a soft ceiling light for highlights on metal and gloss
+  envX.filter = 'blur(3px)'; envX.fillStyle = `rgba(255,255,255,${.75 * SYN})`; envX.fillRect(150, 22, 44, 30); envX.fillRect(52, 26, 30, 24); envX.filter = 'none';   // windows / bright walls
   const t = HDR ? hdrEnv() : new THREE.CanvasTexture(envC); t.mapping = THREE.EquirectangularReflectionMapping; if (!HDR) t.colorSpace = THREE.SRGBColorSpace;
   const rt = pmrem.fromEquirectangular(t); if (!HDR) t.dispose();
   if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture;
@@ -61,7 +64,10 @@ function roomEnv(img, w, h) {
 // image as the room, the frame mirrored a dull grey everywhere instead. The brightest parts are now expanded (x up to 1 + HDR
 // at white, from luminance HDR_KNEE up) into a half-float image, on the GPU. ?hdr=0: the old 8-bit room.
 const HDR = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) ? +(QS.get('hdr') ?? 10) : 0;
-const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || QS.get('look') !== '29', ENV28 = QS.get('env28') === '1' || QS.get('look') !== '29';
+// ?look=29: polish round 2; ?look=30: round 3 (29 retuned on the laptop clips). Both off by default until checked live.
+const LOOK = +(QS.get('look') ?? 0);
+const SYN = +(QS.get('syn') ?? (LOOK >= 30 ? .3 : 1));
+const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || LOOK < 29, ENV28 = QS.get('env28') === '1' || LOOK < 29;
 let hdrPass = null;
 function hdrEnv() {   // expands the canvas image into a half-float target on the GPU (no per-pixel work in JavaScript)
   if (!hdrPass) {
@@ -138,7 +144,7 @@ const POST_ON = !QS.has('ghost') && QS.get('post') !== '0';
 // highlights and the reflected room got lifted too, and in bright scenes the frame came out lighter than the real one (iPhone
 // imix 742: 71 vs 57). Now a soft floor, (c^n + floor^n)^(1/n): dark parts sit at the camera's black, highlights stay where they
 // were. ?lf=0: v28's addition (?lift default .85 then); ?lf=n sets the softness (default 2.5).
-const LOOK29 = QS.get('look') === '29';   // round 2 (polish), off by default until checked live
+const LOOK29 = LOOK >= 29;   // round 2 (polish) and later, off by default until checked live
 const LF = +(QS.get('lf') ?? (LOOK29 ? 2.5 : 0));
 const SOFT = +(QS.get('soft') ?? 1), SOFT_PX = QS.has('softpx') ? +QS.get('softpx') : null, LIFT = +(QS.get('lift') ?? (LF ? 1 : .85)), GRAIN = +(QS.get('grain') ?? 1.5);
 const L_RT = 1, L_DIRECT = 2, BOX_ON = QS.get('box') !== '0';
