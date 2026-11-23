@@ -94,7 +94,7 @@ function withIris(m) {
   return out.concat(ring(c1), ring(c2));
 }
 // Paul (v14): the frame looks best a little lower than where his real one sits, so start 2 mm lower (= 4 taps on "Tiefer").
-const SEAT_DROP = +(QS.get('sd') ?? 2); const SEAT_EYE = +(QS.get('se') ?? 0);
+const SEAT_DROP = +(QS.get('sd') ?? 2); const SEAT_EYE = +(QS.get('se') ?? 3.6);
 let model = withIris(REF), tris = [], scanned = false, fit = null, nudge = -SEAT_DROP;
 
 // occluders: hide the temples behind the head and the near face
@@ -252,6 +252,8 @@ function computeFit() {
   // (IMG_1402) gives contact 2.5 mm lower than the laptop scan (9 Nov), which has no contact at all (nose wider than the pads
   // everywhere, so the seat sticks to the top of the range). The real frame sits at the same height below the pupils in both
   // clips (bottom rim 25.3 / 26.6 mm), so the eyes are the steadier reference. z still comes from the nose profile at that height.
+  // Fit round 4 (check.sh, bottom rim ghost-real median, imix / kmix): nose contact 3.1 / -0.7 mm, se 3.6 1.2 / -0.5, se 3.0 0.6 / -1.0;
+  // 3.6 because the laptop is the demo device. Arm ear ends unchanged (the arms aim from the hinge at the same ear point). ?se=0: old seat.
   if (SEAT_EYE && rows.length) {
     const y = eyeLine - SEAT_EYE, r = rows.reduce((a, b) => Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a);
     seat = { y, z: r.z, contact: seat.contact };
