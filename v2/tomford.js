@@ -171,6 +171,11 @@ function sweep(curve, u0, u1, n, sec, sideV = new THREE.Vector3(1, 0, 0)) {
 // straight; it runs straight back past the ear and down behind it with a fuller tip.
 const ARM_TOP = 4.6, LINE_LEN = 22, LINE_OFF = -.6, LINE_H = .9;
 const QT = new URLSearchParams(location.search), EAR_END = +(QT.get('ee') ?? 2), EAR_FADE = +(QT.get('ef') ?? 6);
+// ARM_HK (?ahk, mm): how much taller than its middle the arm is at the hinge (its top edge stays level with the corner, so a smaller
+// value raises its bottom edge). v19 made it 9.5 mm there (6.6 + 2.9); since fit round 4 it is 7.5 mm (0.9): in normal renders
+// next to the real arm (iPhone imix 330/342/420/432, laptop kmix 576/784) the band behind the T is ~40/43/52 px (real/0.9/2.9) at
+// the same scale; the arm's top edge and its ear end are unchanged. ?ahk=2.9 gives the old arm.
+const ARM_HK = +(QT.get('ahk') ?? .9);
 function armCurve(f) {
   const ox = f.side * f.L * Math.tan(f.open);
   const pts = [new THREE.Vector3(ox, 0, f.L), new THREE.Vector3(ox / 2, 0, f.L / 2), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -.3, -22),
@@ -181,7 +186,7 @@ function armCurve(f) {
 // to the ear. Its top is level with the top of the corner where they meet, so the corner no longer stands above the arm.
 function armSection(u, len, f) {
   const d = u * len - f.L, k = Math.max(0, 1 - Math.max(0, d) / 80);
-  const h = 6.6 - .8 * u + 2.9 * k ** 1.3 + (u > .9 ? 1.1 * (u - .9) / .1 : 0), w = 4.2 - 1.0 * u;
+  const h = 6.6 - .8 * u + ARM_HK * k ** 1.3 + (u > .9 ? 1.1 * (u - .9) / .1 : 0), w = 4.2 - 1.0 * u;
   // in front of the hinge the arm rises with its angle; it is only cut back where it would stand above the corner (y 20)
   const top = ARM_TOP - .3 * u - (u > .9 ? .3 * (u - .9) / .1 : 0), cut = d < 0 ? Math.max(0, -d * Math.tan(f.rel) - (20 - SPEC.hingeY - ARM_TOP)) : 0;
   return { w, h: h - cut, mid: top - cut - (h - cut) / 2 };

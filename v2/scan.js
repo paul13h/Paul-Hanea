@@ -1,7 +1,7 @@
 // The face-scan maths of finishScan (perf2): refine the face model from the scan frames, then scale it to real size from the
 // iris (close to 11.7 mm wide in almost all adults). Used by scan-worker.js (off the main thread, ?sw=1) and by app.js as the
 // fallback, so both give exactly the same numbers.
-import { v, solvePose, refineModel, median } from './solver.js?v=31';
+import { v, solvePose, refineModel, median } from './solver.js?v=32';
 export function scanModel(model, fr, cam, RIGID, SCAN_DZ = 1) {
   for (let pass = 0; pass < 2; pass++) {
     model = refineModel(model, fr, cam, 478, pass ? .01 : .03);
