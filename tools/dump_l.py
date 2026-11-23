@@ -1,3 +1,5 @@
+# dump_l.py <dir> <clip> [port]: FaceMesh landmarks per frame -> <dir>/L_<clip>.json ([x, y] px).
+# Env Z=1: also FaceMesh's relative depth z (x 960, same scale as x) -> [x, y, z]; OUT=name writes <dir>/<name> instead.
 import subprocess,time,sys,json,os
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import frames as FR
@@ -13,10 +15,11 @@ try:
     pg.evaluate('''async()=>{window.cv=document.createElement('canvas');cv.width=W;cv.height=H;
      window.fm=new FaceMesh({locateFile:f=>`../lib/face_mesh/${f}`});fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.6,minTrackingConfidence:.6});
      fm.onResults(r=>{window.__L=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];});await fm.initialize();}''')
+    if os.environ.get('Z'): pg.evaluate('window.ZD=1')
     out=[]
     for i in range(len(frames)):
       if i in bad: out.append(None); continue
       out.append(pg.evaluate('''async(i)=>{const img=new Image();img.src='/__f/'+i;await img.decode();cv.getContext('2d').drawImage(img,0,0,W,H);await fm.send({image:cv});
-        return __L?__L.map(l=>[+(l.x*W).toFixed(2),+(l.y*H).toFixed(2)]):null}''',i))
-    json.dump(out,open(f'{S}/L_{clip}.json','w')); b.close()
+        return __L?__L.map(l=>window.ZD?[+(l.x*W).toFixed(2),+(l.y*H).toFixed(2),+(l.z*W).toFixed(2)]:[+(l.x*W).toFixed(2),+(l.y*H).toFixed(2)]):null}''',i))
+    json.dump(out,open(f'{S}/'+(os.environ.get('OUT') or f'L_{clip}.json'),'w')); b.close()
 finally: srv.terminate()
