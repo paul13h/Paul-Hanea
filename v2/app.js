@@ -94,7 +94,7 @@ function withIris(m) {
   return out.concat(ring(c1), ring(c2));
 }
 // Paul (v14): the frame looks best a little lower than where his real one sits, so start 2 mm lower (= 4 taps on "Tiefer").
-const SEAT_DROP = +(QS.get('sd') ?? 2);
+const SEAT_DROP = +(QS.get('sd') ?? 2); const SEAT_EYE = +(QS.get('se') ?? 0);
 let model = withIris(REF), tris = [], scanned = false, fit = null, nudge = -SEAT_DROP;
 
 // occluders: hide the temples behind the head and the near face
@@ -246,7 +246,16 @@ function computeFit() {
   const eyeLine = (centred[133][1] + centred[362][1]) / 2;
   // the bridge area only: a frame cannot rest on the brow or on the tip of the nose
   const rows = tris.length ? noseProfile(centred, tris, 7).filter(r => r.y < eyeLine - 3 && r.y > eyeLine - 19) : [];
-  const seat = seatOnNose(rows, SPEC.padHalfX) || { y: eyeLine - 11, z: model[168][2] - 9, contact: false };
+  let seat = seatOnNose(rows, SPEC.padHalfX) || { y: eyeLine - 11, z: model[168][2] - 9, contact: false };
+  // SEAT_EYE (?se=mm, test; 0 = off): the bridge's height is set from the eye line (inner eye corners) instead of where the scanned
+  // nose is as wide as the pads. FaceMesh's nose width at the bridge differs between scans of the same face: the iPhone scan
+  // (IMG_1402) gives contact 2.5 mm lower than the laptop scan (9 Nov), which has no contact at all (nose wider than the pads
+  // everywhere, so the seat sticks to the top of the range). The real frame sits at the same height below the pupils in both
+  // clips (bottom rim 25.3 / 26.6 mm), so the eyes are the steadier reference. z still comes from the nose profile at that height.
+  if (SEAT_EYE && rows.length) {
+    const y = eyeLine - SEAT_EYE, r = rows.reduce((a, b) => Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a);
+    seat = { y, z: r.z, contact: seat.contact };
+  }
   const pupil = v.mul(v.add(model[468], model[473]), .5), eyeZ = Math.max(model[468][2], model[473][2]) + 2.5;
   let seatZ = seat.z;
   const backZ = seatZ - SPEC.padZ - 3.4;                 // back of the lens at the eye
