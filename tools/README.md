@@ -84,3 +84,14 @@ render crop (mirrored like the page). Frames: imix (fov 43) front up 466/471/476
   unreadable, `run_r.py`/`dump_l.py` feed the nearest good image with no face, never save it, list it as `bad` in the run JSON, and
   `sheet.py`/`bottom.py`/`ruler.py` print which cells/frames were skipped (a red "missing/unreadable" cell in the sheet).
 - Disk is tight: a run's saved frames are ~170 extra jpgs per clip for the bottom numbers; delete old `runs/*` dirs when done.
+
+## perf_wk.py: main-thread frame times in WebKit (perf2)
+
+    VIDEO=kmix.mp4 python3 tools/perf_wk.py <data> kmix out.json "frame=tf" 8900 [webkit|chromium]
+    python3 tools/perf_sum.py out.json        # median/p99/max, per-step ms (light, env, envGL, warm), scan-end frame
+
+Replays the saved landmarks through the page with `?stats=1` (from a `<video>` with VIDEO=, an all-intra mp4 of the clip:
+`ffmpeg -framerate 30 -i kmix/%04d.jpg -c:v libx264 -g 1 -pix_fmt yuv420p kmix.mp4`). Env: `POSE=1` records head.visible,
+head.matrix and the raw pose per frame; `LFILE=` other landmarks (e.g. with simulated face losses); `SHOTS=` frames to save as PNG.
+Times are CPU-side in headless WebKit (1 ms timer; GPU work is not included). Since perf2 the scan maths runs in a worker
+(`?sw=1`, default): `run_r.py` and `perf_wk.py` wait for `window.__tryon.scanPending` after each frame, so renders stay frame-exact.
