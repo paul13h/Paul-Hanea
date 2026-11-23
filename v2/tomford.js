@@ -176,17 +176,27 @@ const QT = new URLSearchParams(location.search), EAR_END = +(QT.get('ee') ?? 2),
 // next to the real arm (iPhone imix 330/342/420/432, laptop kmix 576/784) the band behind the T is ~40/43/52 px (real/0.9/2.9) at
 // the same scale; the arm's top edge and its ear end are unchanged. ?ahk=2.9 gives the old arm.
 const ARM_HK = +(QT.get('ahk') ?? .9);
+// FD (?fd, mm): total depth of the front (back face to front face, bevels included). The back face stays where it rests on the
+// nose; the front face, the T and the start of the arm move with it. FRONT_DZ: how far the front face moves back.
+const FD = +(QT.get('fd') ?? 6), FRONT_DZ = FD - 6;
+// BV (?bv, mm): radius of the rounded edge of the front (bevel size; its depth is 1.1x). 0.9 since v17.
+const BV = +(QT.get('bv') ?? .9), BT = BV === .9 ? 1.0 : BV * 1.1;
+// ARM_TIP (?atip=0 for the old hook): the tip behind the ear bends down ~25° (12° -> 29° along it) instead of hooking ~45°:
+// Paul's frame on the table (IMG_1403, side) bends 16-20° from ~112 mm, the retailer's side photo ~34°. Same 145 mm temple.
+// Worn, the arm is drawn only to just past the ear (~85 mm), so this shows in product shots and near profile only.
+const ARM_TIP = QT.get('atip') !== '0';
 function armCurve(f) {
   const ox = f.side * f.L * Math.tan(f.open);
   const pts = [new THREE.Vector3(ox, 0, f.L), new THREE.Vector3(ox / 2, 0, f.L / 2), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -.3, -22),
-    new THREE.Vector3(0, -.8, -62), new THREE.Vector3(0, -2, -112), new THREE.Vector3(0, -6, -124), new THREE.Vector3(0, -13, -134), new THREE.Vector3(0, -21, -141)];
+    new THREE.Vector3(0, -.8, -62), new THREE.Vector3(0, -2, -112), ...(ARM_TIP ? [new THREE.Vector3(0, -4.5, -124), new THREE.Vector3(0, -8.5, -133), new THREE.Vector3(0, -13.5, -145)]
+      : [new THREE.Vector3(0, -6, -124), new THREE.Vector3(0, -13, -134), new THREE.Vector3(0, -21, -141)])];
   return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
 }
 // v19: taller, as the real arm looks next to the front in Paul's laptop video: 9.5 mm at the hinge (IMG_1403), ~7 mm halfway
 // to the ear. Its top is level with the top of the corner where they meet, so the corner no longer stands above the arm.
 function armSection(u, len, f) {
   const d = u * len - f.L, k = Math.max(0, 1 - Math.max(0, d) / 80);
-  const h = 6.6 - .8 * u + ARM_HK * k ** 1.3 + (u > .9 ? 1.1 * (u - .9) / .1 : 0), w = 4.2 - 1.0 * u;
+  const h = 6.6 - .8 * u + ARM_HK * k ** 1.3 + (u > .9 ? (ARM_TIP ? 1.8 : 1.1) * (u - .9) / .1 : 0), w = 4.2 - 1.0 * u;
   // in front of the hinge the arm rises with its angle; it is only cut back where it would stand above the corner (y 20)
   const top = ARM_TOP - .3 * u - (u > .9 ? .3 * (u - .9) / .1 : 0), cut = d < 0 ? Math.max(0, -d * Math.tan(f.rel) - (20 - SPEC.hingeY - ARM_TOP)) : 0;
   return { w, h: h - cut, mid: top - cut - (h - cut) / 2 };
@@ -242,7 +252,7 @@ function setArmEnd(temples, tees, earAll) {
   for (const pivot of Object.values(temples)) {
     const t = pivot.children[0], u = t.userData, side = u.side, ear = typeof earAll === 'number' ? earAll : earAll[side < 0 ? 'L' : 'R'];
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(pivot.quaternion);          // the arm's direction, front coordinates
-    const zf = wrapZ(70.4) + .2, L = zf - SPEC.hingeZ;                                   // front face to hinge seam
+    const zf = wrapZ(70.4) + .2 + FRONT_DZ, L = zf - SPEC.hingeZ;                                   // front face to hinge seam
     // rel is rounded to 0.01 rad (0.6°): looking down, the fit changes the arm/front angle every frame (app.js poseFit), and the
     // arm is only rebuilt when the rounded angle changes
     const rel = Math.round(Math.atan2(-dir.y, -dir.z) / .01) * .01, open = Math.round(Math.abs(Math.atan2(dir.x, -dir.z)) / .01) * .01;
@@ -264,7 +274,7 @@ function setArmEnd(temples, tees, earAll) {
     // the T: its stem runs round the corner from the crossbar to where the arm's line starts, sloping like the arm, so
     // crossbar, stem and line read as one straight T with a long stem, as on the real frame seen from the side
     const yEdge = SPEC.hingeY + armSection(0, 1, { L: 0, rel: 0 }).mid + LINE_OFF + L * Math.tan(rel), [cross, stem] = tees[side < 0 ? 'L' : 'R'];
-    const pts = [66.9, 67.8, 68.7, 69.6, 70.5].map(x => new THREE.Vector3(side * x, yEdge + (wrapZ(x) - wrapZ(70.4)) * Math.tan(rel), wrapZ(x) + .55));
+    const pts = [66.9, 67.8, 68.7, 69.6, 70.5].map(x => new THREE.Vector3(side * x, yEdge + (wrapZ(x) - wrapZ(70.4)) * Math.tan(rel), wrapZ(x) + .55 + FRONT_DZ));
     const sw = sweep(new THREE.CatmullRomCurve3(pts), 0, 1, 12, () => [1.0, LINE_H * .55, 0, 0], new THREE.Vector3(0, 1, 0));
     stem.geometry.dispose(); stem.geometry = new THREE.BufferGeometry(); stem.geometry.setAttribute('position', new THREE.Float32BufferAttribute(sw.pos, 3));
     stem.geometry.setIndex(sw.idx); stem.geometry.computeVertexNormals(); stem.position.y = 0;
@@ -293,8 +303,8 @@ export function buildTomFord() {
   const shape = new THREE.Shape(v2(OUT));
   for (const c of LENS) shape.holes.push(new THREE.Path(v2(c)));
   // bevelOffset keeps the rounded edge inside the traced outline, so the rims stay as slim as on the real frame
-  const fg = new THREE.ExtrudeGeometry(shape, { depth: 4.0, bevelEnabled: true, bevelThickness: 1.0, bevelSize: .9, bevelOffset: -.9, bevelSegments: 5, curveSegments: 6, steps: 1 });
-  fg.translate(0, 0, -4.6);
+  const fg = new THREE.ExtrudeGeometry(shape, { depth: FD - 2 * BT, bevelEnabled: true, bevelThickness: BT, bevelSize: BV, bevelOffset: -BV, bevelSegments: 5, curveSegments: 6, steps: 1 });
+  fg.translate(0, 0, -5.6 + BT);   // back face at z -5.6
   const fm = new THREE.Mesh(frontGeo(fg, LENS), occlude(acetate.clone())); fm.renderOrder = 2; front.add(fm);
   for (const c of LENS) { const m = new THREE.Mesh(lensGeo(c), lensMat); m.renderOrder = 6; front.add(m); const k = new THREE.Mesh(m.geometry, maskMat); k.renderOrder = 1; front.add(k); }
 
@@ -302,7 +312,7 @@ export function buildTomFord() {
   // runs outwards to the corner, wraps round its outer edge and carries on along the arm (strip in temple()) as one line
   const tees = {};
   for (const s of [-1, 1]) {
-    const y = 14.6, zf = x => wrapZ(x) + .55;                      // measured on IMG_1410: crossbar 3.5 mm in from the edge
+    const y = 14.6, zf = x => wrapZ(x) + .55 + FRONT_DZ;                      // measured on IMG_1410: crossbar 3.5 mm in from the edge
     const cross = new THREE.Mesh(new THREE.BoxGeometry(.9, 4.8, .5), metal); cross.position.set(s * 66.9, y, zf(66.9)); cross.rotation.y = -Math.atan(wrapSlope(s * 66.9)); front.add(cross);
     // the stem follows the corner's curve from the crossbar to the edge
     const sc = new THREE.CatmullRomCurve3([66.9, 68.1, 69.3, 70.5].map(x => new THREE.Vector3(s * x, 0, zf(x))));
