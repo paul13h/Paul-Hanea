@@ -391,11 +391,11 @@ function resize(w, h) {
 // last picture is held briefly, then no glasses, as when no face is found) when (1) the face is folded: the distance from edge
 // 234 to edge 454 across the picture is less than RG_W of the face height (forehead 10 to chin 152), or negative; on fl, kmix
 // and imix this flags exactly fl 292-323 and none of the other 2229 frames with a face (lowest other value 0.33, real profiles
-// fl 500-615 ~0.5); or (2) the pose cannot be a face in front of the camera (rms > RG_RMS px, nearer than 15 cm or further than
+// fl 500-615 ~0.5); or (2) the pose cannot be a face in front of the camera (rms > RG_RMS = 25 px, which the solver also treats as lost; the iPhone clip reaches 15 px during the scan; nearer than 15 cm or further than
 // 2.5 m). (3) When the face comes back after a miss, the filters start at the new pose instead of sliding over from the old one.
 // Not caught: fl 258-290, where the mesh is mirrored but not folded (nose on the wrong side, width normal); that needs FaceMesh's z,
 // which the test dumps do not keep.
-const REACQ = +(QS.get('rg') ?? 0), RG_RMS = +(QS.get('rgr') ?? 15), RG_W = +(QS.get('rgw') ?? .2);
+const REACQ = +(QS.get('rg') ?? 0), RG_RMS = +(QS.get('rgr') ?? 25), RG_W = +(QS.get('rgw') ?? .2);
 const plausible = p => p.rms <= RG_RMS && p.t[2] < -150 && p.t[2] > -2500;
 const folded = pts => (pts[454][0] - pts[234][0]) < RG_W * Math.hypot(pts[10][0] - pts[152][0], pts[10][1] - pts[152][1]);
 const freshPose = pts => solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);
