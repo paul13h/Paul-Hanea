@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { studioEnv } from './env.js?v=29';
-import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=29';
-import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=29';
+import { studioEnv } from './env.js?v=31';
+import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=31';
+import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=31';
 // Points on the outline of the face slide along the silhouette when the head turns, so they are left out of the pose.
 const EDGE = new Set([127, 356, 234, 454, 21, 251, 54, 284, 103, 332, 67, 297, 162, 389, 93, 323, 132, 361, 58, 288]);
 const RIGID = RIGID_ALL.filter(k => !EDGE.has(k));
-import { initUI } from './ui.js?v=29';
-import { v, q, solvePose, initialPose, OneEuro, QuatFilter, refineModel, median, noseProfile, seatOnNose } from './solver.js?v=29';
-import { initOcc } from './occluder.js?v=29';
+import { initUI, renderFit } from './ui.js?v=31';
+import { v, q, solvePose, initialPose, OneEuro, QuatFilter, refineModel, median, noseProfile, seatOnNose } from './solver.js?v=31';
+import { initOcc } from './occluder.js?v=31';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), videoEl = $('video');
@@ -327,15 +327,9 @@ function poseFit(p) {
   if (Math.abs(d - downTilt) > .02) { downTilt = d; placeFit(d); if (glasses.setArmEnd) glasses.setArmEnd(armLenNow); }
 }
 
-function renderFitCard() {
-  const fw = 2 * SPEC.hingeX + 5, ratio = fw / fit.faceW;
-  const width = ratio > 1.04 ? 'etwas breit' : ratio < .9 ? 'etwas schmal' : 'passend';
+function renderFitCard() {   // the wording is in ui.js
   const seatDrop = fit.pupilY - (fit.seat.y + nudge - SPEC.padY);
-  const h = Math.abs(seatDrop) < 3 ? 'mittig vor den Augen' : seatDrop > 0 ? 'etwas tiefer' : 'etwas höher';
-  $('fitWidth').textContent = width;
-  $('fitHeight').textContent = h;
-  $('fitPd').textContent = '≈ ' + Math.round(fit.ipd) + ' mm';
-  $('fitNose').textContent = fit.contact ? 'Stege liegen am Nasenrücken an' : 'Stege ggf. anpassen';
+  renderFit({ ratio: (2 * SPEC.hingeX + 5) / fit.faceW, seatDrop, ipd: fit.ipd, contact: fit.contact, scanned });
   fitCard.hidden = false;
 }
 
@@ -370,7 +364,7 @@ const YAW_KNEE = +(QS.get('yk') ?? 22), YAW_GAIN = +(QS.get('yg') ?? .55);
 // SCAN_DZ (?sdz, test): scale the scanned face's depth. 1.1 fits the landmarks a little better on the laptop (median PnP error
 // fl 2.57 -> 2.45 px, kmix 1.90 -> 1.73) but worse on the iPhone (3.47 -> 3.69), and the fit then seats the front 5-8 mm lower
 // straight on and makes the arms 16 mm longer: clearly worse, keep 1.
-const EAR_DET = +(QS.get('ed') ?? 0), ED_ON = +(QS.get('edk') ?? 35), SCAN_DZ = +(QS.get('sdz') ?? 1);
+const EAR_DET = +(QS.get('ed') ?? 1), ED_ON = +(QS.get('edk') ?? 35), SCAN_DZ = +(QS.get('sdz') ?? 1);
 // test only (off by default): extra look-down pitch below PITCH_KNEE, as v21 tried (pivots at the bridge anchor, so it also lifts the ears)
 const PITCH_KNEE = +(QS.get('pk') ?? 3), PITCH_GAIN = +(QS.get('pg') ?? 0);
 const resetFilters = () => { rotF.reset(); zF.reset(); axF.reset(); ayF.reset(); pose = null; };
