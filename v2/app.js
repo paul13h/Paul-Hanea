@@ -24,7 +24,7 @@ scene.environment = studioEnv(renderer);
 // Reflections from the real room: the camera image, blurred and wrapped around the glasses, refreshed every second.
 const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128; const envX = envC.getContext('2d');
 const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null;
-const ENV_REUSE = +(QS.get('er') ?? 0), ENV_SPLIT = +(QS.get('es') ?? 0);
+const ENV_REUSE = +(QS.get('er') ?? 1), ENV_SPLIT = +(QS.get('es') ?? 0);
 function roomEnv(img, w, h) {
   envX.filter = 'blur(6px)';
   envX.drawImage(img, 0, 0, w, h * .7, -20, -10, 296, 92);              // room behind the camera, approximated by what it sees
@@ -395,7 +395,7 @@ function resize(w, h) {
 // 2.5 m). (3) When the face comes back after a miss, the filters start at the new pose instead of sliding over from the old one.
 // Not caught: fl 258-290, where the mesh is mirrored but not folded (nose on the wrong side, width normal); that needs FaceMesh's z,
 // which the test dumps do not keep.
-const REACQ = +(QS.get('rg') ?? 0), RG_RMS = +(QS.get('rgr') ?? 25), RG_W = +(QS.get('rgw') ?? .2);
+const REACQ = +(QS.get('rg') ?? 1), RG_RMS = +(QS.get('rgr') ?? 25), RG_W = +(QS.get('rgw') ?? .2);
 const plausible = p => p.rms <= RG_RMS && p.t[2] < -150 && p.t[2] > -2500;
 const folded = pts => (pts[454][0] - pts[234][0]) < RG_W * Math.hypot(pts[10][0] - pts[152][0], pts[10][1] - pts[152][1]);
 const freshPose = pts => solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);
@@ -510,7 +510,7 @@ function scanStep(tr, now) {
 // half the first draw of the glasses). SCAN_WORKER (?sw=1): the maths (refineModel + solvePose, scan.js) runs in a module worker;
 // the camera keeps playing without glasses until it is done (a few frames), then the fit is made as before. Without workers or
 // on any worker error it runs here, as before. The same code runs in both places, so the face model is identical.
-const SCAN_WORKER = +(QS.get('sw') ?? 0);
+const SCAN_WORKER = +(QS.get('sw') ?? 1);   // on by default since perf2 (?sw=0: old way)
 let scanWorker = null, scanJob = 0, scanPending = null;
 function getScanWorker() {
   if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=31', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
@@ -544,7 +544,7 @@ function finishScan() {
 // their meshes and textures. Now they are drawn once during the scan, a few meshes per frame, into a single pixel (0, 0) that the
 // frame's normal drawing right after paints over, so nothing shows. The programs match the ones used later: same room map
 // format, same layers and targets as draw(). The head is placed at the raw tracked pose so the glasses are inside the view.
-const PREWARM = +(QS.get('pw') ?? 0), qW = new THREE.Quaternion(), pW = new THREE.Vector3();
+const PREWARM = +(QS.get('pw') ?? 1), qW = new THREE.Quaternion(), pW = new THREE.Vector3();
 let warmQ = null;
 function prewarmStep(tr) {
   if (warmQ === null) {   // groups of meshes, PREWARM materials per frame; the last step also draws the post pass
