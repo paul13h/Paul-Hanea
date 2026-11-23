@@ -384,11 +384,32 @@ function resize(w, h) {
   cam.f = (h / 2) / Math.tan(FOV * Math.PI / 360); cam.cx = w / 2; cam.cy = h / 2;
 }
 
+// REACQ (perf2, ?rg=1): after the face is found again in profile the glasses were drawn wrong. On the laptop clip fl (raw yaw
+// ~60-75) FaceMesh's own landmarks break down there: at fl 292-294 the pose solved to 11-28 m away (rms 36-42 px), and from fl 295
+// to 323 (a second) the mesh is folded flat (the face's left and right edges, landmarks 234 and 454, 2-14 px apart, or swapped),
+// which the solver fits best with a head turned the other way: a tiny frame drawn at the ear. Now a frame counts as missed (the
+// last picture is held briefly, then no glasses, as when no face is found) when (1) the face is folded: the distance from edge
+// 234 to edge 454 across the picture is less than RG_W of the face height (forehead 10 to chin 152), or negative; on fl, kmix
+// and imix this flags exactly fl 292-323 and none of the other 2229 frames with a face (lowest other value 0.33, real profiles
+// fl 500-615 ~0.5); or (2) the pose cannot be a face in front of the camera (rms > RG_RMS px, nearer than 15 cm or further than
+// 2.5 m). (3) When the face comes back after a miss, the filters start at the new pose instead of sliding over from the old one.
+// Not caught: fl 258-290, where the mesh is mirrored but not folded (nose on the wrong side, width normal); that needs FaceMesh's z,
+// which the test dumps do not keep.
+const REACQ = +(QS.get('rg') ?? 0), RG_RMS = +(QS.get('rgr') ?? 15), RG_W = +(QS.get('rgw') ?? .2);
+const plausible = p => p.rms <= RG_RMS && p.t[2] < -150 && p.t[2] > -2500;
+const folded = pts => (pts[454][0] - pts[234][0]) < RG_W * Math.hypot(pts[10][0] - pts[152][0], pts[10][1] - pts[152][1]);
+const freshPose = pts => solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);
+let missed = false;
 function track(lms, w, h, tMs) {
   const pts = lms.map(l => [l.x * w, l.y * h]);
-  if (!pose) pose = solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);
+  if (REACQ && folded(pts)) { pose = null; missed = true; return null; }
+  if (!pose) pose = freshPose(pts);
   else pose = solvePose(model, RIGID, pts, cam, pose, 3);
-  if (pose.rms > 25) pose = solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);   // lost: start again
+  if (pose.rms > 25) pose = freshPose(pts);   // lost: start again
+  if (REACQ) {
+    if (!plausible(pose)) { pose = null; missed = true; return null; }
+    if (missed) { rotF.reset(); zF.reset(); axF.reset(); ayF.reset(); missed = false; }
+  }
   const dt = Math.max(.008, Math.min(.1, (tMs - lastT) / 1000)); lastT = tMs; trackDt = dt;
   let Rs = rotF.filter(pose.R, dt); const z = zF.filter(pose.t[2], dt), Rn = Rs;
   // Face tracking under-reads strong turns (the far side of the face is hidden), so add back part of the missing turn.
@@ -576,6 +597,7 @@ function onResults(res) {
   // camera without glasses.
   if (perf) { perf.result(!!lms); perf.size = w + '×' + h; }
   if (!lms) {
+    if (REACQ) missed = true;
     if (lostAt === null) lostAt = t0;
     if (head.visible && t0 - lostAt <= FREEZE_MS) { if (perf) perf.frozen(); return; }
     if (t0 - lostAt > LOST_MS) { head.visible = false; resetFilters(); found = 0; }
@@ -584,9 +606,15 @@ function onResults(res) {
     draw(); if (perf) { perf.hidden(); perf.drawn(performance.now() - c0); } return;
   }
   const m0 = performance.now(); resize(w, h); bgCtx.drawImage(img, 0, 0, w, h); bgTex.needsUpdate = true;
-  lostAt = null;
+  const lost0 = lostAt; lostAt = null;
   found++;
   const m1 = performance.now(), tr = track(lms, w, h, t0);
+  if (!tr) {   // REACQ: implausible pose, handled like a frame without a face (hold the last picture briefly, then no glasses)
+    found--; lostAt = lost0 ?? t0;
+    if (head.visible && t0 - lostAt <= FREEZE_MS) { if (perf) perf.frozen(); return; }
+    head.visible = false; if (t0 - lostAt > LOST_MS) { resetFilters(); found = 0; }
+    draw(); if (perf) { perf.hidden(); perf.drawn(performance.now() - c0); } return;
+  }
   if (scan.on) scanStep(tr, t0);
   if (!scan.on && !scanPending) { setHead(tr); head.visible = found > 4; }   // a face just found again is often misread for a few frames
   else if (PREWARM && scan.on && seen > 5) prewarmStep(tr);   // after the first room map (seen 1) and the first frames
