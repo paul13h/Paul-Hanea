@@ -23,6 +23,7 @@ STEP='''async ([i, L, shot]) => {
   cv.getContext('2d').drawImage(img, 0, 0, W, H);
   const lm = L ? L.map(p => ({ x: p[0] / 960, y: p[1] / 640, z: 0 })) : null;
   window.__tryon.onResults({ image: cv, multiFaceLandmarks: lm ? [lm] : [], t: 1000 + i * 1000 / 30 });
+  if (window.__tryon.scanPending) await window.__tryon.scanPending;   // ?sw=1: the scan maths runs in a worker; wait for it
   const T = window.__tryon, P = T.pose, o = { i, face: !!lm, scanning: T.scan.on };
   if (lm && P) {
     const cam = T.cam, m = T.model, S = window.__S;

@@ -18,4 +18,7 @@ for f in sys.argv[1:]:
     for nm, a in (('every-30th frames', e30), ('other frames', rest)):
         if a: a.sort(); print(f'   {nm:18s} n {len(a):4d}  onResults ms mean {sum(a) / len(a):6.1f}  median {q(a, .5):6.1f}  max {a[-1]:6.1f}')
     se = [r for r in rec if r.get('scanEnd')]
+    if se:
+        i = se[0]['i']; win = rec[max(0, i - 120):i + 30]; top = sorted(win, key=lambda r: -r['ms'])[:4]
+        print(f'   scan {se[0].get("scanMs")}  worker wait {se[0].get("wait", 0):.0f} ms;  worst frames scan end -120..+30:', [(r['i'], round(r['ms'])) for r in top])
     if se: i = se[0]['i']; print(f'   scan end frame {i}: {se[0]["ms"]:.0f} ms; next frames', [round(r['ms']) for r in rec[i + 1:i + 8]], 'glasses visible from', next((r['i'] for r in rec[i:] if r['vis']), None))

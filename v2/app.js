@@ -6,8 +6,9 @@ import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=31';
 const EDGE = new Set([127, 356, 234, 454, 21, 251, 54, 284, 103, 332, 67, 297, 162, 389, 93, 323, 132, 361, 58, 288]);
 const RIGID = RIGID_ALL.filter(k => !EDGE.has(k));
 import { initUI, renderFit } from './ui.js?v=31';
-import { v, q, solvePose, initialPose, OneEuro, QuatFilter, refineModel, median, noseProfile, seatOnNose } from './solver.js?v=31';
+import { v, q, solvePose, initialPose, OneEuro, QuatFilter, median, noseProfile, seatOnNose } from './solver.js?v=31';
 import { initOcc } from './occluder.js?v=31';
+import { scanModel } from './scan.js?v=31';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), videoEl = $('video');
@@ -23,6 +24,7 @@ scene.environment = studioEnv(renderer);
 // Reflections from the real room: the camera image, blurred and wrapped around the glasses, refreshed every second.
 const envC = document.createElement('canvas'); envC.width = 256; envC.height = 128; const envX = envC.getContext('2d');
 const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null;
+const ENV_REUSE = +(QS.get('er') ?? 0), ENV_SPLIT = +(QS.get('es') ?? 0);
 function roomEnv(img, w, h) {
   envX.filter = 'blur(6px)';
   envX.drawImage(img, 0, 0, w, h * .7, -20, -10, 296, 92);              // room behind the camera, approximated by what it sees
@@ -32,9 +34,14 @@ function roomEnv(img, w, h) {
   envX.fillStyle = g; envX.fillRect(0, 0, 256, 128);
   envX.fillStyle = 'rgba(255,255,255,.95)'; envX.fillRect(118, 6, 20, 14);   // a soft ceiling light for highlights on metal and gloss
   envX.filter = 'blur(3px)'; envX.fillStyle = 'rgba(255,255,255,.75)'; envX.fillRect(150, 22, 44, 30); envX.fillRect(52, 26, 30, 24); envX.filter = 'none';   // windows / bright walls
+  const e1 = perf ? performance.now() : 0;
   const t = HDR ? hdrEnv() : new THREE.CanvasTexture(envC); t.mapping = THREE.EquirectangularReflectionMapping; if (!HDR) t.colorSpace = THREE.SRGBColorSpace;
-  const rt = pmrem.fromEquirectangular(t); if (!HDR) t.dispose();
-  if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture;
+  // ENV_REUSE (perf2, ?er=0 for the old way): the blurred room is written into the same target every time instead of a new one
+  // that is allocated each second (texture + framebuffer) while the old one is thrown away. Same pixels (the whole atlas is redrawn).
+  const rt = pmrem.fromEquirectangular(t, ENV_REUSE && envRT ? envRT : null); if (!HDR) t.dispose();
+  if (envRT && envRT !== rt) envRT.dispose();
+  if (envRT !== rt) { envRT = rt; scene.environment = rt.texture; }
+  if (perf) perf.step('envGL', performance.now() - e1);
 }
 // v28 (polish): the camera image tops out at white, but the lamps and windows it shows are many times brighter than the walls.
 // Glossy acetate looks glossy because it mirrors exactly those: dark everywhere, small bright highlights. With the clipped
@@ -463,6 +470,7 @@ function earDet(p) {
 const scan = { on: false, step: 0, frames: [], t0: 0, sign: 0 };
 function yawOf(R) { const f = q.rot(R, [0, 0, 1]); return Math.atan2(f[0], f[2]) * 57.3; }
 function beginScan() {
+  scanJob++; scanPending = null;
   Object.assign(scan, { on: true, step: 0, frames: [], t0: null, sign: 0, every: 0 });
   head.visible = false; scanView.hidden = false; fitCard.hidden = true; say('Bitte schauen Sie gerade in die Kamera.', 0);
 }
@@ -477,27 +485,68 @@ function scanStep(tr, now) {
   else if (scan.step === 3) { say('Fast fertig. Schauen Sie wieder geradeaus.', .9); if (Math.abs(yaw) < 8) finishScan(); }
   if (el > 14000) finishScan();
 }
+// perf2: finishing the scan froze the picture (~2.7 s in the QA run in WebKit; headless WebKit 117-291 ms: half the scan maths,
+// half the first draw of the glasses). SCAN_WORKER (?sw=1): the maths (refineModel + solvePose, scan.js) runs in a module worker;
+// the camera keeps playing without glasses until it is done (a few frames), then the fit is made as before. Without workers or
+// on any worker error it runs here, as before. The same code runs in both places, so the face model is identical.
+const SCAN_WORKER = +(QS.get('sw') ?? 0);
+let scanWorker = null, scanJob = 0, scanPending = null;
+function getScanWorker() {
+  if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=31', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
+  return scanWorker;
+}
 function finishScan() {
-  scan.on = false; scanView.hidden = true; const T0 = performance.now();
-  if (scan.frames.length >= 12) {
-    const fr = scan.frames;
-    for (let pass = 0; pass < 2; pass++) {
-      model = refineModel(model, fr, cam, 478, pass ? .01 : .03);
-      for (const f of fr) f.pose = solvePose(model, RIGID, f.pts, cam, f.pose, 4);
-    }
-    // real size from the iris, which is close to 11.7 mm wide in almost all adults
-    const sizes = [];
-    for (const f of fr) if (Math.abs(f.yaw) < 12) {
-      const d1 = Math.hypot(f.pts[469][0] - f.pts[471][0], f.pts[469][1] - f.pts[471][1]), d2 = Math.hypot(f.pts[474][0] - f.pts[476][0], f.pts[474][1] - f.pts[476][1]);
-      const mm = ((d1 + d2) / 2) * -f.pose.t[2] / cam.f; sizes.push(11.7 / mm);
-    }
-    const s = sizes.length ? Math.max(.82, Math.min(1.18, median(sizes))) : 1;
-    model = model.map(p => v.mul(p, s));
-    if (SCAN_DZ !== 1) model = model.map(p => [p[0], p[1], p[2] * SCAN_DZ]);   // test (?sdz): deeper face model
-    scanned = true;
+  scan.on = false; scanView.hidden = true; const T0 = performance.now(), id = ++scanJob;
+  const done = (m, how) => {
+    if (id !== scanJob) return;   // a new scan started meanwhile
+    scanPending = null; const T1 = performance.now();
+    if (m) { model = m; scanned = true; }
+    resetFilters(); setOccluders(); const T2 = performance.now(); fit = computeFit(); applyFit(); renderFitCard();
+    window.__tryon.scanMs = { refine: T1 - T0, occ: T2 - T1, fit: performance.now() - T2, how };
+  };
+  if (scan.frames.length < 12) return done(null, 'none');
+  const fr = scan.frames, w = SCAN_WORKER && getScanWorker();
+  if (w) {
+    const msg = { id, model, frames: fr.map(f => ({ pts: f.pts, pose: f.pose, yaw: f.yaw })), cam: { ...cam }, rigid: RIGID, dz: SCAN_DZ };
+    scanPending = new Promise(ok => {
+      const fallback = () => { done(scanModel(model, fr, cam, RIGID, SCAN_DZ), 'main'); ok(); };
+      w.onmessage = e => { if (e.data.id !== id) return; if (e.data.error) { console.error(e.data.error); fallback(); } else { done(e.data.model, 'worker'); ok(); } };
+      w.onerror = e => { console.error(e.message || e); scanWorker = false; if (id === scanJob) fallback(); else ok(); };
+      w.postMessage(msg);
+    });
+    return;
   }
-  const T1 = performance.now(); resetFilters(); setOccluders(); const T2 = performance.now(); fit = computeFit(); applyFit(); renderFitCard();
-  window.__tryon.scanMs = { refine: T1 - T0, occ: T2 - T1, fit: performance.now() - T2 };
+  done(scanModel(model, fr, cam, RIGID, SCAN_DZ), 'main');
+}
+
+// perf2, PREWARM (?pw=1): the first frame that showed the glasses (the scan's last) also compiled all their shaders and uploaded
+// their meshes and textures. Now they are drawn once during the scan, a few meshes per frame, into a single pixel (0, 0) that the
+// frame's normal drawing right after paints over, so nothing shows. The programs match the ones used later: same room map
+// format, same layers and targets as draw(). The head is placed at the raw tracked pose so the glasses are inside the view.
+const PREWARM = +(QS.get('pw') ?? 0), qW = new THREE.Quaternion(), pW = new THREE.Vector3();
+let warmQ = null;
+function prewarmStep(tr) {
+  if (warmQ === null) {   // groups of meshes, PREWARM materials per frame; the last step also draws the post pass
+    const byMat = new Map();
+    head.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) { if (!byMat.has(m)) byMat.set(m, new Set()); byMat.get(m).add(o); } });
+    const mats = [...byMat.values()]; warmQ = [];
+    for (let i = 0; i < mats.length; i += PREWARM) warmQ.push(new Set(mats.slice(i, i + PREWARM).flatMap(s => [...s])));
+    warmQ.push(null);   // all of it once more, plus the post pass
+  }
+  if (!warmQ.length) return;
+  const only = warmQ.shift(), a = performance.now(), hidden = [], hv = head.visible, bgSave = scene.background;
+  if (only) head.traverse(o => { if (o.isMesh && !only.has(o) && o.visible) { o.visible = false; hidden.push(o); } });
+  qW.set(...tr.raw.R); pW.set(...tr.raw.t); head.matrix.compose(qW, pW, sObj); head.matrixWorldNeedsUpdate = true; head.visible = true;
+  scene.background = null; renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);
+  if (post) {
+    camera.layers.set(L_DIRECT); renderer.render(scene, camera);
+    post.rt.scissor.set(0, 0, 1, 1); post.rt.scissorTest = true; renderer.setRenderTarget(post.rt);
+    camera.layers.set(L_RT); renderer.render(scene, camera); renderer.setRenderTarget(null);
+    if (!only) { renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); renderer.autoClear = false; renderer.render(post.qs, post.qc); renderer.autoClear = true; }
+  } else renderer.render(scene, camera);
+  renderer.setScissorTest(false); camera.layers.set(0); scene.background = bgSave; head.visible = hv;
+  for (const o of hidden) o.visible = true;
+  if (perf) perf.step('warm', performance.now() - a);
 }
 
 // ---------------------------------------------------------------- frame loop
@@ -539,9 +588,15 @@ function onResults(res) {
   found++;
   const m1 = performance.now(), tr = track(lms, w, h, t0);
   if (scan.on) scanStep(tr, t0);
-  if (!scan.on) { setHead(tr); head.visible = found > 4; }   // a face just found again is often misread for a few frames
+  if (!scan.on && !scanPending) { setHead(tr); head.visible = found > 4; }   // a face just found again is often misread for a few frames
+  else if (PREWARM && scan.on && seen > 5) prewarmStep(tr);   // after the first room map (seen 1) and the first frames
   const m2 = performance.now();
-  if (++seen % 30 === 1) { adaptLight(bgCtx); if (post) measureSoft(bgCtx, tr.pts); const a = performance.now(); roomEnv(img, w, h); if (perf) { perf.step('light', a - m2); perf.step('env', performance.now() - a); } }
+  // every 30th frame (~1 s): brightness and black level, camera softness, and the room reflection. ENV_SPLIT (perf2, ?es=1): the
+  // room reflection is made half a second after the light (frame 16 of 30, and on the very first frame), so the two costs no
+  // longer add up on one frame.
+  const sc = ++seen % 30;
+  if (sc === 1) { adaptLight(bgCtx); if (post) measureSoft(bgCtx, tr.pts); if (perf) perf.step('light', performance.now() - m2); }
+  if (ENV_SPLIT ? sc === 16 || seen === 1 : sc === 1) { const a = performance.now(); roomEnv(img, w, h); if (perf) perf.step('env', performance.now() - a); }
   const m4 = performance.now(); draw();
   if (perf) { perf.step('bg', m1 - m0); perf.step('track', m2 - m1); perf.step('render', performance.now() - m4); }
   if (perf) { if (!head.visible && !scan.on) perf.hidden(); perf.drawn(performance.now() - c0); }
@@ -677,16 +732,8 @@ $('downBtn').addEventListener('click', () => { nudge = Math.max(-5, nudge - .5);
 
 buildTris(); setOccluders(); fit = computeFit(); applyFit();
 if (POST_ON) { post = makePost(); assignLayers(); }
-// perf2: compile the frame's shaders while the start page shows. Until v29 they were compiled on the first frame that showed
-// the glasses, right after the scan: ~180 ms in headless WebKit, seconds with software GL. The programs depend on the room
-// reflection's size and format, so a room map is made first from a plain grey picture (replaced by the camera's on its first frame).
-function warmUp() {
-  const a = performance.now(), g = document.createElement('canvas'); g.width = 64; g.height = 48; g.getContext('2d').fillStyle = '#777'; g.getContext('2d').fillRect(0, 0, 64, 48);
-  roomEnv(g, 64, 48);
-  const vis = head.visible; head.visible = true; head.updateMatrixWorld(true);
-  if (post) { camera.layers.set(L_DIRECT); renderer.compile(scene, camera); renderer.setRenderTarget(post.rt); camera.layers.set(L_RT); renderer.compile(scene, camera); renderer.setRenderTarget(null); renderer.compile(post.qs, post.qc); camera.layers.set(0); }
-  else renderer.compile(scene, camera);
-  head.visible = vis; window.__tryon.warmMs = performance.now() - a;
-}
-if (QS.has('warm')) setTimeout(warmUp, 0);   // test only (?warm=1): not yet shown to remove the freeze reliably
+const preload = QS.has('nopre') ? null : ensureMesh();   // preload while the start page is shown
+if (preload) preload.catch(e => console.error(e));
+window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, get scanPending() { return scanPending; }, render: draw, resize, stats: () => ({ scanned }), perf, look, occ };
+if (QS.has("bench")) window.__tryon.bench = () => { const t = f => { const a = performance.now(); for (let i = 0; i < 20; i++) f(); return +((performance.now() - a) / 20).toFixed(2); }; const p = window.__tryon.pose.pts; return { light: t(() => adaptLight(bgCtx)), soft: t(() => { look.sigs.length = 0; measureSoft(bgCtx, p); }), env: t(() => roomEnv(bg, W, H)) }; };
 initUI({ start, preload });
