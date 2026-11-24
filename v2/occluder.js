@@ -11,7 +11,7 @@
 //    at the far corner). Now both arms are always drawn and the head hides them: the face occluder plus a skull (an ellipsoid
 //    inside the arms that fills the head behind the face, so the far arm cannot show through the gap behind the edge of the
 //    face mesh).
-//  - ?olm=0 (default since fit round 5; ?olm=1 = old mask): the arms are also drawn behind the lenses (v11 masked them out with the lens shapes). On the real frame
+//  - ?olm=0 (test): the arms are also drawn behind the lenses (v11 masked them out with the lens shapes). On the real frame
 //    the far arm does show through the far lens up to the edge of the face (laptop clip yaw 11-31 and -43, iPhone clip yaw
 //    +33..+49), and with olm=0 its extent matches there, but ours is ~2x as thick and lower, and on the iPhone clip at yaw
 //    -35..-45 it crosses the middle of the lens where the real one is not seen at all (our far arm runs lower than the real
@@ -34,11 +34,11 @@ export function initOcc({ THREE, head, faceGeo, glasses, occMat, QS }) {
   const armMats = new Set();
   for (const t of Object.values(glasses.temples)) t.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.stencilWrite && m.stencilFunc === THREE.NotEqualStencilFunc) armMats.add(m); });
   const lensMask = on => { for (const m of armMats) m.stencilWrite = on; };
-  // fit round 5: the far arm is now drawn through the far lens by default (?olm=1 masks it again). With the mask the far lens showed
-  // the room where the real frame shows its arm (iPhone imix 408/420/432/660/712, laptop kmix 576/584; ghost overlays line up). The
-  // real arm looks ~20% thinner there only because Paul's lenses are minus prescription lenses (the face edge seen through the lens
-  // is ~4 mm further in than outside it, imix 742); a shop frame with plano lenses shows the arm at full thickness.
-  if (mode) lensMask(QS.get('olm') === '1');
+  // ?olm=0 (test): the far arm is drawn through the far lens, where the real frame shows it (iPhone imix 408/420/432/660/712, laptop
+  // kmix 576/584). The real arm looks ~20% thinner there only because Paul's lenses are minus prescription lenses (the face edge seen
+  // through the lens is ~4 mm further in than outside it, imix 742); a shop frame with plano lenses shows the arm at full thickness.
+  // Not default yet: at iPhone yaw -45 (imix 342/346) our far arm crosses the middle of the lens where the real one runs near the top.
+  if (mode) lensMask(QS.get('olm') !== '0');
   if (QS.has('ocv')) {
     const m = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ color: 0x00ff40, transparent: true, opacity: .28, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
     m.renderOrder = 20; m.frustumCulled = false; head.add(m);
