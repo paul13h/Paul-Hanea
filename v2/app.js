@@ -419,7 +419,7 @@ let missed = false, gateWhy = '';
 // (largest step on the laptop clip kmix: 12.5 deg per frame). After a jump of more than FG_DEG between tracked frames under FG_MS
 // apart, frames count as missed (no glasses, not used by the scan) until the raw yaw is back within FG_BACK of the last trusted
 // yaw, the face is really lost (no face or a folded mesh for LOST_MS: FaceMesh then detects it afresh), or FG_MAX ms pass.
-const FLIP_GATE = +(QS.get('fg') ?? 0), FG_DEG = +(QS.get('fgd') ?? 40), FG_MS = 80, FG_BACK = +(QS.get('fgb') ?? 25), FG_MAX = +(QS.get('fgm') ?? 3000);
+const FLIP_GATE = +(QS.get('fg') ?? 1), FG_DEG = +(QS.get('fgd') ?? 40), FG_MS = 80, FG_BACK = +(QS.get('fgb') ?? 25), FG_MAX = +(QS.get('fgm') ?? 3000);
 const flip = { since: 0, trusted: 0, last: null, lastT: 0, n: 0, gone: null };   // gone: since when the face is really missing
 function flipCheck(p, tMs) {
   const y = yawOf(p.R), F = flip;
