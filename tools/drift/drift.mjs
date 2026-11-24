@@ -6,7 +6,8 @@ const ROOT = process.env.ROOT || '/Users/paulhanea/Documents/Virtual Try-On/Paul
 const { v, q, solvePose, initialPose, OneEuro, QuatFilter } = await import(ROOT + '/v2/solver.js');
 const { replay, RIGID, yawOf, pitchOf, project } = await import(ROOT + '/tools/replay.mjs');
 const D = process.argv[2], L = JSON.parse(fs.readFileSync(D + '/L_kmix.json'));
-const base = JSON.parse(fs.readFileSync(D + '/runs/k_base/kmix.json')), drift = JSON.parse(fs.readFileSync(D + '/runs/k_base/kmix_drift.json'));
+const BASE = process.env.BASE || 'runs/k_base/kmix';   // ghost render of kmix (run_r.py) and its measure.py output
+const base = JSON.parse(fs.readFileSync(D + '/' + BASE + '.json', 'utf8').replace(/\bNaN\b/g, 'null')), drift = JSON.parse(fs.readFileSync(D + '/' + BASE + '_drift.json'));
 const rec = base.rec, fit = base.fit;
 export function makeTrack(o = {}) {
   return ctx => {

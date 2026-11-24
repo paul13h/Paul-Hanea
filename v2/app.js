@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { studioEnv } from './env.js?v=33';
-import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=33';
-import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=33';
+import { studioEnv } from './env.js?v=34';
+import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=34';
+import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=34';
 // Points on the outline of the face slide along the silhouette when the head turns, so they are left out of the pose.
 const EDGE = new Set([127, 356, 234, 454, 21, 251, 54, 284, 103, 332, 67, 297, 162, 389, 93, 323, 132, 361, 58, 288]);
 const RIGID = RIGID_ALL.filter(k => !EDGE.has(k));
-import { initUI, renderFit } from './ui.js?v=33';
-import { v, q, solvePose, initialPose, OneEuro, QuatFilter, median, noseProfile, seatOnNose } from './solver.js?v=33';
-import { initOcc } from './occluder.js?v=33';
-import { scanModel } from './scan.js?v=33';
+import { initUI, renderFit } from './ui.js?v=34';
+import { v, q, solvePose, initialPose, OneEuro, QuatFilter, median, noseProfile, seatOnNose } from './solver.js?v=34';
+import { initOcc } from './occluder.js?v=34';
+import { scanModel } from './scan.js?v=34';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), videoEl = $('video');
@@ -458,15 +458,33 @@ const REACQ = +(QS.get('rg') ?? 1), RG_RMS = +(QS.get('rgr') ?? 25), RG_W = +(QS
 const plausible = p => p.rms <= RG_RMS && p.t[2] < -150 && p.t[2] > -2500;
 const folded = pts => (pts[454][0] - pts[234][0]) < RG_W * Math.hypot(pts[10][0] - pts[152][0], pts[10][1] - pts[152][1]);
 const freshPose = pts => solvePose(model, RIGID, pts, cam, initialPose(model, pts, cam), 18);
-let missed = false;
+let missed = false, gateWhy = '';
+// FLIP_GATE (perf2 round 2, ?fg=1): at strong turns FaceMesh sometimes flips its whole mesh to the mirror image (nose on the other
+// side, turn the other way) without folding it. Laptop clip fl, during the scan: raw yaw -57 deg at fl 252, +34 at 254, and the
+// mirrored mesh then stays (fl 254-286, glasses drawn frontal across a 60 deg profile; the scan even finished at 257 because the
+// mirrored mesh read as "looking straight"). FaceMesh's own z follows the mirrored mesh (yaw from z: -64 -> +46 deg), so it cannot
+// tell; continuity can: the raw yaw jumped 91 deg in 2 frames (66 ms), ~1400 deg/s, where a real head turn reaches ~300-400 deg/s
+// (largest step on the laptop clip kmix: 12.5 deg per frame). After a jump of more than FG_DEG between tracked frames under FG_MS
+// apart, frames count as missed (no glasses, not used by the scan) until the raw yaw is back within FG_BACK of the last trusted
+// yaw, the face is really lost (no face or a folded mesh for LOST_MS: FaceMesh then detects it afresh), or FG_MAX ms pass.
+const FLIP_GATE = +(QS.get('fg') ?? 1), FG_DEG = +(QS.get('fgd') ?? 40), FG_MS = 80, FG_BACK = +(QS.get('fgb') ?? 25), FG_MAX = +(QS.get('fgm') ?? 3000);
+const flip = { since: 0, trusted: 0, last: null, lastT: 0, n: 0, gone: null };   // gone: since when the face is really missing
+function flipCheck(p, tMs) {
+  const y = yawOf(p.R), F = flip;
+  if (F.since) { if (Math.abs(y - F.trusted) < FG_BACK || tMs - F.since > FG_MAX) F.since = 0; }
+  else if (F.last !== null && tMs - F.lastT < FG_MS && Math.abs(y - F.last) > FG_DEG) { F.since = tMs; F.trusted = F.last; }
+  if (!F.since) { F.last = y; F.lastT = tMs; } else F.n++;
+  return !!F.since;
+}
 function track(lms, w, h, tMs) {
   const pts = lms.map(l => [l.x * w, l.y * h]);
-  if (REACQ && folded(pts)) { pose = null; missed = true; return null; }
+  if (REACQ && folded(pts)) { pose = null; missed = true; gateWhy = 'fold'; return null; }
   if (!pose) pose = freshPose(pts);
   else pose = solvePose(model, RIGID, pts, cam, pose, 3);
   if (pose.rms > 25) pose = freshPose(pts);   // lost: start again
   if (REACQ) {
-    if (!plausible(pose)) { pose = null; missed = true; return null; }
+    if (!plausible(pose)) { pose = null; missed = true; gateWhy = 'pose'; return null; }
+    if (FLIP_GATE && flipCheck(pose, tMs)) { missed = true; gateWhy = 'flip'; return null; }
     if (missed) { rotF.reset(); zF.reset(); axF.reset(); ayF.reset(); missed = false; }
   }
   const dt = Math.max(.008, Math.min(.1, (tMs - lastT) / 1000)); lastT = tMs; trackDt = dt;
@@ -572,7 +590,7 @@ function scanStep(tr, now) {
 const SCAN_WORKER = +(QS.get('sw') ?? 1);   // on by default since perf2 (?sw=0: old way)
 let scanWorker = null, scanJob = 0, scanPending = null;
 function getScanWorker() {
-  if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=33', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
+  if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=34', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
   return scanWorker;
 }
 function finishScan() {
@@ -661,6 +679,7 @@ function onResults(res) {
     if (REACQ) missed = true;
     if (lostAt === null) lostAt = t0;
     if (head.visible && t0 - lostAt <= FREEZE_MS) { if (perf) perf.frozen(); return; }
+    flip.gone ??= t0; if (t0 - flip.gone > LOST_MS) { flip.since = 0; flip.last = null; }
     if (t0 - lostAt > LOST_MS) { head.visible = false; resetFilters(); found = 0; }
     else head.visible = false;
     resize(w, h); bgCtx.drawImage(img, 0, 0, w, h); bgTex.needsUpdate = true;
@@ -673,9 +692,11 @@ function onResults(res) {
   if (!tr) {   // REACQ: implausible pose, handled like a frame without a face (hold the last picture briefly, then no glasses)
     found--; lostAt = lost0 ?? t0;
     if (head.visible && t0 - lostAt <= FREEZE_MS) { if (perf) perf.frozen(); return; }
+    if (gateWhy === 'flip') flip.gone = null; else { flip.gone ??= t0; if (t0 - flip.gone > LOST_MS) { flip.since = 0; flip.last = null; } }
     head.visible = false; if (t0 - lostAt > LOST_MS) { resetFilters(); found = 0; }
     draw(); if (perf) { perf.hidden(); perf.drawn(performance.now() - c0); } return;
   }
+  flip.gone = null;
   if (scan.on) scanStep(tr, t0);
   if (!scan.on && !scanPending) { setHead(tr); head.visible = found > 4; }   // a face just found again is often misread for a few frames
   else if (PREWARM && scan.on && seen > 5) prewarmStep(tr);   // after the first room map (seen 1) and the first frames
@@ -823,6 +844,6 @@ buildTris(); setOccluders(); fit = computeFit(); applyFit();
 if (POST_ON) { post = makePost(); assignLayers(); }
 const preload = QS.has('nopre') ? null : ensureMesh();   // preload while the start page is shown
 if (preload) preload.catch(e => console.error(e));
-window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, get scanPending() { return scanPending; }, render: draw, resize, stats: () => ({ scanned }), perf, look, occ, envCanvas: envC, get lookState() { return { post: !!post, hdr: HDR, sig: +look.sig.toFixed(2), black: Math.round(look.lift.y * 255), exposure: renderer.toneMappingExposure }; } };
+window.__tryon = { onResults, scan, glasses, camera, head, THREE, beginScan, finishScan, get model() { return model; }, get fit() { return fit; }, cam, yawOf, get scanPending() { return scanPending; }, flip, render: draw, resize, stats: () => ({ scanned }), perf, look, occ, envCanvas: envC, get lookState() { return { post: !!post, hdr: HDR, sig: +look.sig.toFixed(2), black: Math.round(look.lift.y * 255), exposure: renderer.toneMappingExposure }; } };
 if (QS.has("bench")) window.__tryon.bench = () => { const t = f => { const a = performance.now(); for (let i = 0; i < 20; i++) f(); return +((performance.now() - a) / 20).toFixed(2); }; const p = window.__tryon.pose.pts; return { light: t(() => adaptLight(bgCtx)), soft: t(() => { look.sigs.length = 0; measureSoft(bgCtx, p); }), env: t(() => roomEnv(bg, W, H)) }; };
 initUI({ start, preload });

@@ -23,7 +23,6 @@ STEP='''async ([i, L, shot]) => {
   cv.getContext('2d').drawImage(img, 0, 0, W, H);
   const lm = L ? L.map(p => ({ x: p[0] / 960, y: p[1] / 640, z: 0 })) : null;
   window.__tryon.onResults({ image: cv, multiFaceLandmarks: lm ? [lm] : [], t: 1000 + i * 1000 / 30 });
-  if (window.__tryon.scanPending) await window.__tryon.scanPending;   // ?sw=1: the scan maths runs in a worker; wait for it
   const T = window.__tryon, P = T.pose, o = { i, face: !!lm, scanning: T.scan.on };
   if (lm && P) {
     const cam = T.cam, m = T.model, S = window.__S;
@@ -43,7 +42,7 @@ try:
     pg=b.new_page(viewport={'width':1100,'height':1100})
     errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.route('**/__f/*',lambda r:r.fulfill(path=f'{S}/{clip}/'+frames[sub[int(r.request.url.rsplit('/',1)[1])]]))
-    pg.goto('http://localhost:'+sys.argv[6]+'/v2/tf.html?capture=1&'+sys.argv[5]); SC=float(os.environ.get('SCALE','1')); pg.evaluate(f'window.W={int(960*SC)};window.H={int(640*SC)}'); pg.wait_for_function('window.__tryon',timeout=90000)
+    pg.goto('http://localhost:'+sys.argv[6]+'/v2/tf.html?capture=1&'+sys.argv[5],timeout=180000); SC=float(os.environ.get('SCALE','1')); pg.evaluate(f'window.W={int(960*SC)};window.H={int(640*SC)}'); pg.wait_for_function('window.__tryon',timeout=300000)
     pg.evaluate("import('/v2/solver.js').then(m=>window.__S=m)"); time.sleep(.5)
     pg.evaluate(INIT,scan)
     rec=[]; t0=time.time()

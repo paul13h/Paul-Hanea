@@ -24,7 +24,7 @@ STEP = '''async ([i, L, shot, t]) => {
   const ms = performance.now() - a;
   const pend = T.scanPending; let wait = 0; if (pend && !window.NOWAIT) { const b = performance.now(); await pend; wait = performance.now() - b; }   // ?sw=1: worker time (not main-thread time)
   const o = { i, ms, wait, scanning: T.scan.on, scanEnd: s0 && !T.scan.on, vis: T.head.visible, scanMs: s0 && !T.scan.on ? T.scanMs : undefined, steps: T.perf ? Object.fromEntries(Object.entries(T.perf.steps).map(([k, v]) => [k, [v.n, v.sum]])) : null };
-  if (window.POSE) { const P = T.pose; o.hv = T.head.visible; o.hm = T.head.visible ? Array.from(T.head.matrix.elements) : null; if (P) { o.raw = P.raw.R; o.rawT = P.raw.t; o.rms = P.raw.rms; } }
+  if (window.POSE) { const P = T.pose; o.hv = T.head.visible; o.flip = T.flip ? T.flip.since : 0; o.hm = T.head.visible ? Array.from(T.head.matrix.elements) : null; if (P) { o.raw = P.raw.R; o.rawT = P.raw.t; o.rms = P.raw.rms; } }
   if (shot) o.png = document.getElementById('view').toDataURL('image/png');
   return o; }'''
 try:
