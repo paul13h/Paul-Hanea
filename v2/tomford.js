@@ -178,7 +178,7 @@ const QT = new URLSearchParams(location.search), EAR_END = +(QT.get('ee') ?? 2),
 const ARM_HK = +(QT.get('ahk') ?? .9);
 // FD (?fd, mm): total depth of the front (back face to front face, bevels included). The back face stays where it rests on the
 // nose; the front face, the T and the start of the arm move with it. FRONT_DZ: how far the front face moves back.
-const FD = +(QT.get('fd') ?? 6), FRONT_DZ = FD - 6;
+const FD = +(QT.get('fd') ?? 5), FRONT_DZ = FD - 6;   // v33 (tfshape): 5 mm, was 6 (?fd=6 for the old front)
 // BV (?bv, mm): radius of the rounded edge of the front (bevel size; its depth is 1.1x). 0.9 since v17.
 const BV = +(QT.get('bv') ?? .9), BT = BV === .9 ? 1.0 : BV * 1.1;
 // ARM_TIP (?atip=0 for the old hook): the tip behind the ear bends down ~25° (12° -> 29° along it) instead of hooking ~45°:
