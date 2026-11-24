@@ -169,7 +169,8 @@ function sweep(curve, u0, u1, n, sec, sideV = new THREE.Vector3(1, 0, 0)) {
 // flush with the corner. Its top is cut back there so it never stands above the corner. At the hinge it is as tall and wide as
 // the corner (8 x 4.2 mm), then the bottom edge rises to about 6 mm by the middle and 5.5 mm at the ear while the top stays
 // straight; it runs straight back past the ear and down behind it with a fuller tip.
-const ARM_TOP = 4.6, LINE_LEN = 22, LINE_OFF = -.6, LINE_H = .9;
+const ARM_TOP = 4.6, LINE_LEN = 22, LINE_OFF = -.6, LINE_H = new URLSearchParams(location.search).get('tq') === '0' ? .9 : 1.2;   // arm line 1.2 mm tall like the real one (IMG_1411), was 0.9
+const LINE_D = .495;   // how far the line and the T's stem stand out (unchanged)
 const QT = new URLSearchParams(location.search), EAR_END = +(QT.get('ee') ?? 2), EAR_FADE = +(QT.get('ef') ?? 6);
 // ARM_HK (?ahk, mm): how much taller than its middle the arm is at the hinge (its top edge stays level with the corner, so a smaller
 // value raises its bottom edge). v19 made it 9.5 mm there (6.6 + 2.9); since fit round 4 it is 7.5 mm (0.9): in normal renders
@@ -185,6 +186,20 @@ const BV = +(QT.get('bv') ?? .9), BT = BV === .9 ? 1.0 : BV * 1.1;
 // Paul's frame on the table (IMG_1403, side) bends 16-20° from ~112 mm, the retailer's side photo ~34°. Same 145 mm temple.
 // Worn, the arm is drawn only to just past the ear (~85 mm), so this shows in product shots and near profile only.
 const ARM_TIP = QT.get('atip') !== '0';
+// TQ (?tq=0 for the old T): the T as on Paul's frame (IMG_1410 zoomed, 5.3 px/mm, camera blur taken off): crossbar 1.2 x 5.4 mm
+// with rounded ends (was a 0.9 x 4.8 box), stem 1.1 mm tall (was 1.0), and inlaid: 0.1 mm proud of the acetate on the flat
+// face (was 0.4); at the corner's rounded edge the stem keeps its old offset so it still wraps round it (IMG_1411: no side wall
+// of the T shows even at 3/4).
+const TQ = QT.get('tq') !== '0', T_W = TQ ? 1.2 : .9, T_H = TQ ? 5.4 : 4.8, T_STEM = TQ ? 1.1 : 1.0;
+const tZ = x => (TQ && Math.abs(x) < 70 ? .25 : .55) + FRONT_DZ;   // T centre in front of wrapZ (T is 0.5 mm thick)
+function tCross() {
+  if (!TQ) return new THREE.BoxGeometry(.9, 4.8, .5);
+  const w = T_W / 2, h = T_H / 2, r = .3, sh = new THREE.Shape();
+  sh.moveTo(-w + r, -h); sh.lineTo(w - r, -h); sh.quadraticCurveTo(w, -h, w, -h + r); sh.lineTo(w, h - r); sh.quadraticCurveTo(w, h, w - r, h);
+  sh.lineTo(-w + r, h); sh.quadraticCurveTo(-w, h, -w, h - r); sh.lineTo(-w, -h + r); sh.quadraticCurveTo(-w, -h, -w + r, -h);
+  const b = .08, g = new THREE.ExtrudeGeometry(sh, { depth: .5 - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 4 });
+  g.translate(0, 0, -(.5 - 2 * b) / 2); return g;
+}
 function armCurve(f) {
   const ox = f.side * f.L * Math.tan(f.open);
   const pts = [new THREE.Vector3(ox, 0, f.L), new THREE.Vector3(ox / 2, 0, f.L / 2), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -.3, -22),
@@ -274,8 +289,8 @@ function setArmEnd(temples, tees, earAll) {
     // the T: its stem runs round the corner from the crossbar to where the arm's line starts, sloping like the arm, so
     // crossbar, stem and line read as one straight T with a long stem, as on the real frame seen from the side
     const yEdge = SPEC.hingeY + armSection(0, 1, { L: 0, rel: 0 }).mid + LINE_OFF + L * Math.tan(rel), [cross, stem] = tees[side < 0 ? 'L' : 'R'];
-    const pts = [66.9, 67.8, 68.7, 69.6, 70.5].map(x => new THREE.Vector3(side * x, yEdge + (wrapZ(x) - wrapZ(70.4)) * Math.tan(rel), wrapZ(x) + .55 + FRONT_DZ));
-    const sw = sweep(new THREE.CatmullRomCurve3(pts), 0, 1, 12, () => [1.0, LINE_H * .55, 0, 0], new THREE.Vector3(0, 1, 0));
+    const pts = [66.9, 67.8, 68.7, 69.6, 70.5].map(x => new THREE.Vector3(side * x, yEdge + (wrapZ(x) - wrapZ(70.4)) * Math.tan(rel), wrapZ(x) + tZ(x)));
+    const sw = sweep(new THREE.CatmullRomCurve3(pts), 0, 1, 12, () => [T_STEM, LINE_D, 0, 0], new THREE.Vector3(0, 1, 0));
     stem.geometry.dispose(); stem.geometry = new THREE.BufferGeometry(); stem.geometry.setAttribute('position', new THREE.Float32BufferAttribute(sw.pos, 3));
     stem.geometry.setIndex(sw.idx); stem.geometry.computeVertexNormals(); stem.position.y = 0;
     cross.position.y = pts[0].y;
@@ -312,11 +327,11 @@ export function buildTomFord() {
   // runs outwards to the corner, wraps round its outer edge and carries on along the arm (strip in temple()) as one line
   const tees = {};
   for (const s of [-1, 1]) {
-    const y = 14.6, zf = x => wrapZ(x) + .55 + FRONT_DZ;                      // measured on IMG_1410: crossbar 3.5 mm in from the edge
-    const cross = new THREE.Mesh(new THREE.BoxGeometry(.9, 4.8, .5), metal); cross.position.set(s * 66.9, y, zf(66.9)); cross.rotation.y = -Math.atan(wrapSlope(s * 66.9)); front.add(cross);
+    const y = 14.6, zf = x => wrapZ(x) + tZ(x);                      // measured on IMG_1410: crossbar 3.5 mm in from the edge
+    const cross = new THREE.Mesh(tCross(), metal); cross.position.set(s * 66.9, y, zf(66.9)); cross.rotation.y = -Math.atan(wrapSlope(s * 66.9)); front.add(cross);
     // the stem follows the corner's curve from the crossbar to the edge
     const sc = new THREE.CatmullRomCurve3([66.9, 68.1, 69.3, 70.5].map(x => new THREE.Vector3(s * x, 0, zf(x))));
-    const sw = sweep(sc, 0, 1, 12, () => [1.0, .5, 0, 0], new THREE.Vector3(0, 1, 0)), sg = new THREE.BufferGeometry();
+    const sw = sweep(sc, 0, 1, 12, () => [T_STEM, .5, 0, 0], new THREE.Vector3(0, 1, 0)), sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(sw.pos, 3)); sg.setIndex(sw.idx); sg.computeVertexNormals();
     const stem = new THREE.Mesh(sg, metal); stem.position.y = y; front.add(stem);
     tees[s < 0 ? 'L' : 'R'] = [cross, stem];                       // height set by setArmEnd, level with the arm's line
