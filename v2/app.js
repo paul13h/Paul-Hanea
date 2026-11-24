@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { studioEnv } from './env.js?v=33';
-import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=33';
-import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=33';
+import { studioEnv } from './env.js?v=34';
+import { buildTomFord, SPEC as SPEC_TF } from './tomford.js?v=34';
+import { REF, RIGID as RIGID_ALL } from './face-ref.js?v=34';
 // Points on the outline of the face slide along the silhouette when the head turns, so they are left out of the pose.
 const EDGE = new Set([127, 356, 234, 454, 21, 251, 54, 284, 103, 332, 67, 297, 162, 389, 93, 323, 132, 361, 58, 288]);
 const RIGID = RIGID_ALL.filter(k => !EDGE.has(k));
-import { initUI, renderFit } from './ui.js?v=33';
-import { v, q, solvePose, initialPose, OneEuro, QuatFilter, median, noseProfile, seatOnNose } from './solver.js?v=33';
-import { initOcc } from './occluder.js?v=33';
-import { scanModel } from './scan.js?v=33';
+import { initUI, renderFit } from './ui.js?v=34';
+import { v, q, solvePose, initialPose, OneEuro, QuatFilter, median, noseProfile, seatOnNose } from './solver.js?v=34';
+import { initOcc } from './occluder.js?v=34';
+import { scanModel } from './scan.js?v=34';
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), videoEl = $('video');
@@ -542,7 +542,7 @@ function scanStep(tr, now) {
 const SCAN_WORKER = +(QS.get('sw') ?? 1);   // on by default since perf2 (?sw=0: old way)
 let scanWorker = null, scanJob = 0, scanPending = null;
 function getScanWorker() {
-  if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=33', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
+  if (scanWorker === null) try { scanWorker = new Worker(new URL('./scan-worker.js?v=34', import.meta.url), { type: 'module' }); } catch (e) { scanWorker = false; }
   return scanWorker;
 }
 function finishScan() {
