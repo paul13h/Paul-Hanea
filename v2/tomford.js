@@ -93,11 +93,15 @@ function frontGeo(fg, lenses) {
 // visible on the laptop clip under the ceiling light). Per vertex: how much the normal points to the lens centre, within 1.6 mm
 // of the lens outline -> less reflected room light (occ, used by occlude() below); the same, weaker, for faces turned down.
 // ?occk=0 turns it off.
-const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? .85);
+const LOOK_T = +(new URLSearchParams(location.search).get('look') ?? 0);
+// polish 3, ?look=31: occk 1 and occd 4. At 3/4 views (imix 712/342) the near rim's inner wall faces the camera and was only
+// darkened to 15%: it showed as a light strip between the front edge and the back of the lens opening, a double outline where
+// the real rim is one solid black band. Fully darkened over 4 mm it reads as one band.
+const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? (LOOK_T === 31 ? 1 : .85));
 // OCC_D: how far from the lens outline (mm) the inner wall counts. Polish 3 (?look=30): 2.6. At 1.6 the rounded edge where the
 // lower rim's front face turns into the lens opening still mirrored the ceiling: a bright white streak along the inside of the
 // lower rim (laptop clip kmix 403/428) that the real frame does not show. ?occd= sets it.
-const OCC_D = +(new URLSearchParams(location.search).get('occd') ?? (+(new URLSearchParams(location.search).get('look') ?? 0) >= 30 ? 2.6 : 1.6));
+const OCC_D = +(new URLSearchParams(location.search).get('occd') ?? (LOOK_T === 31 ? 4 : LOOK_T >= 30 ? 2.6 : 1.6));
 function innerWallOcclusion(p, n, lenses) {
   const out = new Float32Array(p.count).fill(1); if (!OCC_K) return out;
   const L = lenses.map(c => {
@@ -343,7 +347,8 @@ export function buildTomFord() {
   const fg = new THREE.ExtrudeGeometry(shape, { depth: FD - 2 * BT, bevelEnabled: true, bevelThickness: BT, bevelSize: BV, bevelOffset: -BV, bevelSegments: 5, curveSegments: 6, steps: 1 });
   fg.translate(0, 0, -5.6 + BT);   // back face at z -5.6
   const fm = new THREE.Mesh(frontGeo(fg, LENS), occlude(acetate.clone())); fm.renderOrder = 2; front.add(fm);
-  for (const c of LENS) { const m = new THREE.Mesh(lensGeo(c), lensMat); m.renderOrder = 6; front.add(m); const k = new THREE.Mesh(m.geometry, maskMat); k.renderOrder = 1; front.add(k); }
+  for (const c of LENS) { const m = new THREE.Mesh(lensGeo(c), lensMat); m.renderOrder = 6; m.visible = MQ.get('lens') !== '0'; front.add(m);   // ?lens=0: test only, no lens surface
+  const k = new THREE.Mesh(m.geometry, maskMat); k.renderOrder = 1; front.add(k); }
 
   // the silver T on both corners, as on Paul's frame (photo IMG_1410): the crossbar stands upright on the lens side, the stem
   // runs outwards to the corner, wraps round its outer edge and carries on along the arm (strip in temple()) as one line
