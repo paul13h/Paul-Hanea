@@ -289,7 +289,7 @@ export function buildTomFord() {
   // so the room's bright parts (HDR) come out as thin streaks on the rounded bevels and the flat faces stay dark.
   // Default / ?m28=1: v28 materials; ?look=29: these. Test: ?br= base roughness, ?bs= base specular, ?cr= coat roughness, ?ai= room strength.
   // round 2 is off by default until checked live: ?look=29 turns all of it on (materials, lens, room, black floor, exposure)
-  const MQ = new URLSearchParams(location.search), LOOK = +(MQ.get('look') ?? 0), M28 = LOOK < 29 || MQ.get('m28') === '1', L30 = LOOK >= 30;
+  const MQ = new URLSearchParams(location.search), LOOK = +(MQ.get('look') ?? 0), M28 = !(LOOK === 29 || LOOK === 30) || MQ.get('m28') === '1', L30 = LOOK === 30;   // look=31 keeps v31's materials
   // polish 3 (?look=30): base specular .2 and room strength 1. Physically the black acetate is one glossy surface: look=29's full
   // base specular under the clear coat mirrored the room twice, a grey sheen over the whole front. Frame median brightness on
   // the laptop clip (real 19-30) was 44-58 with look=29.

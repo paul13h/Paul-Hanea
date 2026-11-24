@@ -76,10 +76,11 @@ function roomEnv(img, w, h) {
 // image as the room, the frame mirrored a dull grey everywhere instead. The brightest parts are now expanded (x up to 1 + HDR
 // at white, from luminance HDR_KNEE up) into a half-float image, on the GPU. ?hdr=0: the old 8-bit room.
 const HDR = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) ? +(QS.get('hdr') ?? 10) : 0;
-// ?look=29: polish round 2; ?look=30: round 3 (29 retuned on the laptop clips). Both off by default until checked live.
-const LOOK = +(QS.get('look') ?? 0);
-const SYN = +(QS.get('syn') ?? (LOOK >= 30 ? .3 : 1)), LO = +(QS.get('lo') ?? (LOOK >= 30 ? .35 : 1));
-const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || LOOK < 29, ENV28 = QS.get('env28') === '1' || LOOK < 29;
+// ?look=29: polish round 2; ?look=30: round 3 (29 retuned on the laptop clips); ?look=31: v31's materials and room with only the
+// round-3 edge fixes (pb, gz, occd, syn, lo), the best match to the real frame on the laptop clip. All off by default until checked live.
+const LOOK = +(QS.get('look') ?? 0), NEW_MAT = LOOK === 29 || LOOK === 30;   // look 29/30: new materials, room, black floor, exposure
+const SYN = +(QS.get('syn') ?? (LOOK >= 30 ? .3 : 1)), LO = +(QS.get('lo') ?? (LOOK === 31 ? .5 : LOOK >= 30 ? .35 : 1));
+const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || !NEW_MAT, ENV28 = QS.get('env28') === '1' || !NEW_MAT;
 let hdrPass = null;
 function hdrEnv() {   // expands the canvas image into a half-float target on the GPU (no per-pixel work in JavaScript)
   if (!hdrPass) {
@@ -156,7 +157,7 @@ const POST_ON = !QS.has('ghost') && QS.get('post') !== '0';
 // highlights and the reflected room got lifted too, and in bright scenes the frame came out lighter than the real one (iPhone
 // imix 742: 71 vs 57). Now a soft floor, (c^n + floor^n)^(1/n): dark parts sit at the camera's black, highlights stay where they
 // were. ?lf=0: v28's addition (?lift default .85 then); ?lf=n sets the softness (default 2.5).
-const LOOK29 = LOOK >= 29;   // round 2 (polish) and later, off by default until checked live
+const LOOK29 = NEW_MAT;   // round 2 (polish) and later, off by default until checked live
 const LF = +(QS.get('lf') ?? (LOOK29 ? 2.5 : 0));
 const PB = +(QS.get('pb') ?? (LOOK >= 30 ? 1 : 0));   // polish 3: finer camera blur (7 x 7 taps), see the shader
 const SOFT = +(QS.get('soft') ?? 1), SOFT_PX = QS.has('softpx') ? +QS.get('softpx') : null, LIFT = +(QS.get('lift') ?? (LF ? 1 : .85)), GRAIN = +(QS.get('grain') ?? 1.5);
