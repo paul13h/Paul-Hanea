@@ -24,8 +24,14 @@ const CORNER_X0 = 65.5, CORNER_K0 = .2;
 // ?cx/?ck (test): where the corner starts turning back and how steeply. The hinge stays where the v17 corner put it (below),
 // so the fit does not move; only the corner's shape and where the arm meets it change.
 const QC = new URLSearchParams(location.search), CORNER_X = +(QC.get('cx') ?? CORNER_X0), CORNER_K = +(QC.get('ck') ?? CORNER_K0);
-const wrapZ = x => -x * x / (2 * SPEC.wrapR) - CORNER_K * Math.max(0, Math.abs(x) - CORNER_X) ** 2;
-const wrapSlope = x => -x / SPEC.wrapR - 2 * CORNER_K * Math.sign(x) * Math.max(0, Math.abs(x) - CORNER_X);
+// CS (?cs, mm; 0 = v35): the corner's curvature ramps in over +-CS around CORNER_X instead of jumping from 0 to full there. The jump
+// made a crease in the reflections: a pale vertical streak ~1.5 mm inside the T's crossbar (worn, imix 452: the T read as a "7"
+// or two strokes). g(d) = d^2 past the ramp (plus CS^2/3), cubic inside it, so the slope and the edge are as before.
+const CS = +(new URLSearchParams(location.search).get('cs') ?? 0);
+const cornerG = d => !CS ? (d > 0 ? d * d : 0) : d <= -CS ? 0 : d < CS ? (d + CS) ** 3 / (6 * CS) : d * d + CS * CS / 3;
+const cornerG1 = d => !CS ? (d > 0 ? 2 * d : 0) : d <= -CS ? 0 : d < CS ? (d + CS) ** 2 / (2 * CS) : 2 * d;
+const wrapZ = x => -x * x / (2 * SPEC.wrapR) - CORNER_K * cornerG(Math.abs(x) - CORNER_X);
+const wrapSlope = x => -x / SPEC.wrapR - CORNER_K * Math.sign(x) * cornerG1(Math.abs(x) - CORNER_X);
 SPEC.hingeZ = -70.4 * 70.4 / (2 * SPEC.wrapR) - CORNER_K0 * (70.4 - CORNER_X0) ** 2 - 5.9;   // = v17's wrapZ(70.4) - 5.9   // just behind the back of the corner
 const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + wrapZ(p.getX(i))); p.needsUpdate = true; g.computeVertexNormals(); return g; };
 // Smooth shading for the acetate: average the normals of faces that meet at a shallow angle, keep real edges crisp.
@@ -184,7 +190,7 @@ const ARM_HK = +(QT.get('ahk') ?? .9);
 // nose; the front face, the T and the start of the arm move with it. FRONT_DZ: how far the front face moves back.
 const FD = +(QT.get('fd') ?? 5), FRONT_DZ = FD - 6;   // v33 (tfshape): 5 mm, was 6 (?fd=6 for the old front)
 // BV (?bv, mm): radius of the rounded edge of the front (bevel size; its depth is 1.1x). 0.9 since v17.
-const BV = +(QT.get('bv') ?? .9), BT = BV === .9 ? 1.0 : BV * 1.1;
+const BV = +(QT.get('bv') ?? .5), BT = BV === .9 ? 1.0 : BV * 1.1;   // v36: 0.5 (crisper, flat-faced rims like IMG_1410); ?bv=.9 for v35
 // ARM_TIP (?atip=0 for the old hook): the tip behind the ear bends down ~25° (12° -> 29° along it) instead of hooking ~45°:
 // Paul's frame on the table (IMG_1403, side) bends 16-20° from ~112 mm, the retailer's side photo ~34°. Same 145 mm temple.
 // Worn, the arm is drawn only to just past the ear (~85 mm), so this shows in product shots and near profile only.
@@ -361,5 +367,9 @@ export function buildTomFord() {
     const pivot = new THREE.Group(); pivot.position.set(s * SPEC.hingeX, SPEC.hingeY, SPEC.hingeZ + wrapZ(SPEC.hingeX) * 0); root.add(pivot);
     pivot.add(temple(s, { acetate: armAcetate, metal: armMetal, shade: armShade })); temples[n] = pivot;
   }
+  // test (?hp=line,stem,cross,arm): hide these parts, to find what draws what in a render
+  const HP = (QT.get('hp') || '').split(',');
+  for (const n of ['L', 'R']) { const u = temples[n].children[0].userData; if (HP.includes('line')) u.line.visible = false; if (HP.includes('arm')) u.arm.visible = false;
+    if (HP.includes('cross')) tees[n][0].visible = false; if (HP.includes('stem')) tees[n][1].visible = false; }
   return { root, front, temples, lenses: LENS, materials: { acetate: fm.material, metal, gold, lensMat }, setArmEnd: ear => setArmEnd(temples, tees, ear) };
 }
