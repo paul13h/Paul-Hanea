@@ -80,7 +80,7 @@ const HDR = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_colo
 // round-3 edge fixes (pb, gz, occd, syn, lo), the best match to the real frame on the laptop clip. All off by default until checked live.
 const LOOK = +(QS.get('look') ?? 0), NEW_MAT = LOOK === 29 || LOOK === 30;   // look 29/30: new materials, room, black floor, exposure
 const SYN = +(QS.get('syn') ?? (LOOK >= 30 ? .3 : 1)), LO = +(QS.get('lo') ?? (LOOK === 31 ? .5 : LOOK >= 30 ? .35 : 1));
-const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || !NEW_MAT, ENV28 = QS.get('env28') === '1' || !NEW_MAT;
+const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || !NEW_MAT, ENV28 = QS.has('env28') ? QS.get('env28') === '1' : !NEW_MAT;
 let hdrPass = null;
 function hdrEnv() {   // expands the canvas image into a half-float target on the GPU (no per-pixel work in JavaScript)
   if (!hdrPass) {
