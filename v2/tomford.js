@@ -20,10 +20,13 @@ export const SPEC = {
 };
 // the front curves round the face, and its outer 5 mm turn back steeply, as the corners of the real frame do (about 65° at
 // the edge): seen from the side, the T's stem on the corner then already points back along the arm, as on the real frame
-const CORNER_X = 65.5, CORNER_K = .2;
+const CORNER_X0 = 65.5, CORNER_K0 = .2;
+// ?cx/?ck (test): where the corner starts turning back and how steeply. The hinge stays where the v17 corner put it (below),
+// so the fit does not move; only the corner's shape and where the arm meets it change.
+const QC = new URLSearchParams(location.search), CORNER_X = +(QC.get('cx') ?? CORNER_X0), CORNER_K = +(QC.get('ck') ?? CORNER_K0);
 const wrapZ = x => -x * x / (2 * SPEC.wrapR) - CORNER_K * Math.max(0, Math.abs(x) - CORNER_X) ** 2;
 const wrapSlope = x => -x / SPEC.wrapR - 2 * CORNER_K * Math.sign(x) * Math.max(0, Math.abs(x) - CORNER_X);
-SPEC.hingeZ = wrapZ(70.4) - 5.9;   // just behind the back of the corner
+SPEC.hingeZ = -70.4 * 70.4 / (2 * SPEC.wrapR) - CORNER_K0 * (70.4 - CORNER_X0) ** 2 - 5.9;   // = v17's wrapZ(70.4) - 5.9   // just behind the back of the corner
 const bend = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + wrapZ(p.getX(i))); p.needsUpdate = true; g.computeVertexNormals(); return g; };
 // Smooth shading for the acetate: average the normals of faces that meet at a shallow angle, keep real edges crisp.
 function smooth(g, creaseDeg = 38) {
@@ -190,6 +193,12 @@ const ARM_TIP = QT.get('atip') !== '0';
 // with rounded ends (was a 0.9 x 4.8 box), stem 1.1 mm tall (was 1.0), and inlaid: 0.1 mm proud of the acetate on the flat
 // face (was 0.4); at the corner's rounded edge the stem keeps its old offset so it still wraps round it (IMG_1411: no side wall
 // of the T shows even at 3/4).
+// CT (?ct, mm, 0 = old): the top edge of the front drops this much more towards the corners (smoothly from |x| 55 to 70 mm, top
+// edge only). IMG_1410: from x 40 to 70 mm Paul's frame's top drops 4.7 mm, the outline 3.8 (the corner tops were set by hand,
+// the retailer photo's arms cover them); the corner then stood ~1.5 mm above the arm's top edge, which on the real frame
+// (IMG_1411, IMG_1403) runs flush from the front into the arm.
+const CT = +(QT.get('ct') ?? 1);
+const OUTER = CT ? TF_OUTER.map(([x, y]) => { const t = Math.min(1, Math.max(0, (Math.abs(x) - 55) / 15)), w = Math.min(1, Math.max(0, (y - 12) / 4)); return [x, y - CT * t * t * (3 - 2 * t) * w]; }) : TF_OUTER;
 const TQ = QT.get('tq') !== '0', T_W = TQ ? 1.2 : .9, T_H = TQ ? 5.4 : 4.8, T_STEM = TQ ? 1.1 : 1.0;
 const tZ = x => (TQ && Math.abs(x) < 70 ? .25 : .55) + FRONT_DZ;   // T centre in front of wrapZ (T is 0.5 mm thick)
 // the stem with TQ: 0.1 mm proud of the acetate all the way, so it follows the front's rounded outer edge (bevel BV x BT from
@@ -199,7 +208,7 @@ const T_XS = TQ ? [66.9, 67.8, 68.7, 69.2, 69.6, 69.95, 70.15, 70.25] : [66.9, 6
 const tStemZ = x => {
   if (!TQ) return wrapZ(x) + .55 + FRONT_DZ;
   const e = T_EDGE - BV, t = Math.min(1, Math.max(0, (x - e) / BV));
-  return wrapZ(x) + FRONT_DZ + .4 + .35 - BT * (1 - Math.sqrt(1 - t * t));
+  return wrapZ(x) + FRONT_DZ + .4 + .1 - LINE_D / 2 - BT * (1 - Math.sqrt(1 - t * t));   // face + 0.1 - half its depth
 };
 function tCross() {
   if (!TQ) return new THREE.BoxGeometry(.9, 4.8, .5);
@@ -222,7 +231,7 @@ function armSection(u, len, f) {
   const d = u * len - f.L, k = Math.max(0, 1 - Math.max(0, d) / 80);
   const h = 6.6 - .8 * u + ARM_HK * k ** 1.3 + (u > .9 ? (ARM_TIP ? 1.8 : 1.1) * (u - .9) / .1 : 0), w = 4.2 - 1.0 * u;
   // in front of the hinge the arm rises with its angle; it is only cut back where it would stand above the corner (y 20)
-  const top = ARM_TOP - .3 * u - (u > .9 ? .3 * (u - .9) / .1 : 0), cut = d < 0 ? Math.max(0, -d * Math.tan(f.rel) - (20 - SPEC.hingeY - ARM_TOP)) : 0;
+  const top = ARM_TOP - .3 * u - (u > .9 ? .3 * (u - .9) / .1 : 0), cut = d < 0 ? Math.max(0, -d * Math.tan(f.rel) - (20 - CT - SPEC.hingeY - ARM_TOP)) : 0;
   return { w, h: h - cut, mid: top - cut - (h - cut) / 2 };
 }
 function buildArm(f) {
@@ -325,7 +334,7 @@ export function buildTomFord() {
   const root = new THREE.Group(), front = new THREE.Group(); root.add(front);
 
   // smoothed (see smoothLoop) and resampled every 0.6 mm so it also bends smoothly round the face
-  const OUT = resample(smoothLoop(TF_OUTER, 1.2), .6), LENS = [TF_LENS_L, TF_LENS_R].map(c => resample(smoothLoop(c, 1.2), .6));
+  const OUT = resample(smoothLoop(OUTER, 1.2), .6), LENS = [TF_LENS_L, TF_LENS_R].map(c => resample(smoothLoop(c, 1.2), .6));
   const shape = new THREE.Shape(v2(OUT));
   for (const c of LENS) shape.holes.push(new THREE.Path(v2(c)));
   // bevelOffset keeps the rounded edge inside the traced outline, so the rims stay as slim as on the real frame
