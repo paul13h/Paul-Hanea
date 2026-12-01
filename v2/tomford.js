@@ -97,11 +97,11 @@ const LOOK_T = +(new URLSearchParams(location.search).get('look') ?? 0);
 // polish 3, ?look=31: occk 1 and occd 4. At 3/4 views (imix 712/342) the near rim's inner wall faces the camera and was only
 // darkened to 15%: it showed as a light strip between the front edge and the back of the lens opening, a double outline where
 // the real rim is one solid black band. Fully darkened over 4 mm it reads as one band.
-const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? (LOOK_T === 31 ? 1 : .85));
+const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? (LOOK_T === 31 || LOOK_T === 32 ? 1 : .85));
 // OCC_D: how far from the lens outline (mm) the inner wall counts. Polish 3 (?look=30): 2.6. At 1.6 the rounded edge where the
 // lower rim's front face turns into the lens opening still mirrored the ceiling: a bright white streak along the inside of the
 // lower rim (laptop clip kmix 403/428) that the real frame does not show. ?occd= sets it.
-const OCC_D = +(new URLSearchParams(location.search).get('occd') ?? (LOOK_T === 31 ? 4 : LOOK_T >= 30 ? 2.6 : 1.6));
+const OCC_D = +(new URLSearchParams(location.search).get('occd') ?? (LOOK_T === 31 || LOOK_T === 32 ? 4 : LOOK_T >= 30 ? 2.6 : 1.6));
 function innerWallOcclusion(p, n, lenses) {
   const out = new Float32Array(p.count).fill(1); if (!OCC_K) return out;
   const L = lenses.map(c => {
