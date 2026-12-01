@@ -341,7 +341,7 @@ function poseFit(p) {
   if (!fit || !DOWN_GAIN) return;
   const c = v.mul(p.t, -1 / v.len(p.t)), ch = q.rot(q.conj(p.R), c);        // direction to the camera, in head coordinates
   const el = Math.asin(Math.max(-1, Math.min(1, ch[1]))) * 57.3, turn = Math.atan2(Math.abs(ch[0]), ch[2]) * 57.3;
-  const d = Math.max(0, Math.min(DOWN_MAX, DOWN_GAIN * (el - DOWN_KNEE))) * Math.max(0, Math.min(1, (DOWN_TURN - turn) / 20));
+  const d = Math.min(DOWN_MAX2, Math.max(0, Math.min(DOWN_MAX, DOWN_GAIN * (el - DOWN_KNEE))) + DOWN_GAIN2 * Math.max(0, el - DOWN_KNEE2)) * Math.max(0, Math.min(1, (DOWN_TURN - turn) / 20));
   if (Math.abs(d - downTilt) > .02) { downTilt = d; placeFit(d); if (glasses.setArmEnd) glasses.setArmEnd(armLenNow); }
 }
 
@@ -366,6 +366,12 @@ const ANCHOR = [168, 6], ANCHOR_PNP = +(QS.get('ap') ?? 0);
 const DEBUG_NOOCC = QS.get('occ') === '0';   // test only: draw the arms without anything hiding them
 const NOSE_Z = +(QS.get('nz') ?? -2.5), SIDE_K = +(QS.get('sk') ?? 0), ARM_MIN = +(QS.get('amin') ?? -8), EAR_BACK = +(QS.get('eb') ?? 8), EAR_Y = +(QS.get('ey') ?? SPEC.earY ?? 10), RIGID_REL = +(QS.get('rig') ?? SPEC.armAngle ?? 0);
 const PARALLAX = +(QS.get('px') ?? 6), TILT_X = +(QS.get('tx') ?? 12);
+// DOWN_GAIN2 (lookdown track, ?dg2, test): looking down strongly at the laptop (camera 18-23 deg above the face's forward
+// direction, kmix 662-676) the real front kept getting flatter while ours stayed at the DOWN_MAX tilt: its top bar sat 5 mm too
+// high and the front looked ~4 mm too tall (bottom rim right). A higher cap alone (dm 22) fixes those frames but over-flattens
+// 10-18 deg (gain 2 reaches the cap there too). So above DOWN_KNEE2 deg of camera elevation the tilt keeps rising by DOWN_GAIN2
+// per degree, up to DOWN_MAX2.
+const DOWN_GAIN2 = +(QS.get('dg2') ?? 0), DOWN_KNEE2 = +(QS.get('dk2') ?? 16), DOWN_MAX2 = +(QS.get('dm2') ?? 26);
 const DOWN_KNEE = +(QS.get('dk') ?? 2), DOWN_GAIN = +(QS.get('dg') ?? 2), DOWN_MAX = +(QS.get('dm') ?? 16), DOWN_TURN = +(QS.get('dt') ?? 50), DOWN_LEN = +(QS.get('dl') ?? 1);
 // OFF (test, ?ox/oy/oz, mm in head coordinates): a constant offset of the frame on the head, e.g. the drift track's fitted
 // D = (+3, -2, 0) on the laptop clip (tools/drift/offset3d.mjs)
