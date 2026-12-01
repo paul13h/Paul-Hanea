@@ -92,6 +92,22 @@ if (QS.has('ghost')) glasses.root.traverse(o => { if (o.isMesh && o.material.col
   m.position.set(0, -2.5, -13); m.renderOrder = -1; m.visible = !QS.has('ghost'); glasses.root.add(m);
 })();
 
+// SHADOW_ARM (shadow track, ?sa=1, test): the arm's soft shadow on the temple. The rim shadow above follows only the front; on
+// Paul's turned real frames (kmix 576/584, imix 642/712) the skin just under the arm is slightly darker. A thin blurred band just
+// inside each arm (towards the head) and a little below it (the room light comes from above), multiplied onto the camera image.
+// It is depth-tested, so the face and skull occluders hide it wherever the arm is behind the head. ?sad: darkness (0-1).
+const SHADOW_ARM = +(QS.get('sa') ?? 0), SA_DARK = +(QS.get('sad') ?? .12);
+if (SHADOW_ARM && !QS.has('ghost')) (function addArmShadow() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 32; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 32);
+  x.filter = 'blur(4px)'; x.fillStyle = `rgba(0,0,0,${SA_DARK})`; x.fillRect(16, 9, 224, 9);   // band along the arm, faded at both ends by the blur
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  for (const [name, side] of [['L', -1], ['R', 1]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(70, 8), new THREE.MeshBasicMaterial({ map: t, blending: THREE.MultiplyBlending, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }));
+    m.rotation.y = Math.PI / 2; m.position.set(-side * 3.4, -2.5, -45); m.renderOrder = -1; glasses.temples[name].add(m);
+  }
+})();
+
 // model with iris points appended (468-477)
 function withIris(m) {
   const out = m.map(p => p.slice()), mid = (a, b) => [(m[a][0] + m[b][0]) / 2, (m[a][1] + m[b][1]) / 2, (m[a][2] + m[b][2]) / 2 + 4];
