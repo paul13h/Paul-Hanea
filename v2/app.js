@@ -78,7 +78,8 @@ function roomEnv(img, w, h) {
 const HDR = renderer.capabilities.isWebGL2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')) ? +(QS.get('hdr') ?? 10) : 0;
 // ?look=29: polish round 2; ?look=30: round 3 (29 retuned on the laptop clips); ?look=31: v31's materials and room with only the
 // round-3 edge fixes (pb, gz, occd, syn, lo), the best match to the real frame on the laptop clip. All off by default until checked live.
-const LOOK = +(QS.get('look') ?? 0), NEW_MAT = LOOK === 29 || LOOK === 30, E31 = LOOK === 31 || LOOK === 32;   // look=32: look=31 with the room taken from the picture's sides (v29's room)   // look 29/30: new materials, room, black floor, exposure
+// polish 3: look=32 is the default since this release; ?look=0 gives v34's look.
+const LOOK = +(QS.get('look') ?? 32), NEW_MAT = LOOK === 29 || LOOK === 30, E31 = LOOK === 31 || LOOK === 32;   // look=32: look=31 with the room taken from the picture's sides (v29's room)   // look 29/30: new materials, room, black floor, exposure
 const SYN = +(QS.get('syn') ?? (LOOK >= 30 ? .3 : 1)), LO = +(QS.get('lo') ?? (E31 ? .5 : LOOK >= 30 ? .35 : 1));
 const HDR_KNEE = +(QS.get('hk') ?? .7), EXP_ADAPT = QS.get('ex') === '1' || !NEW_MAT, ENV28 = QS.has('env28') ? QS.get('env28') === '1' : !NEW_MAT && LOOK !== 32;
 let hdrPass = null;
@@ -189,7 +190,7 @@ function makePost() {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         float n = fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - .5;
-        vec3 c = clamp(gl_FragColor.rgb, 0., 1.);
+        vec3 c = lf > 0. ? clamp(gl_FragColor.rgb, 0., 1.) : gl_FragColor.rgb;   // unclamped without the soft floor, as in v34
         gl_FragColor.rgb = (lf > 0. ? pow(pow(c, vec3(lf)) + pow(lift, vec3(lf)), vec3(1. / lf)) : lift + (1. - lift) * c) + n * grain / 255.;
       }`,
     defines: { PB: PB ? 1 : 0 }, transparent: true, depthTest: false, depthWrite: false });

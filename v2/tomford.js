@@ -93,7 +93,7 @@ function frontGeo(fg, lenses) {
 // visible on the laptop clip under the ceiling light). Per vertex: how much the normal points to the lens centre, within 1.6 mm
 // of the lens outline -> less reflected room light (occ, used by occlude() below); the same, weaker, for faces turned down.
 // ?occk=0 turns it off.
-const LOOK_T = +(new URLSearchParams(location.search).get('look') ?? 0);
+const LOOK_T = +(new URLSearchParams(location.search).get('look') ?? 32);   // default look=32 (app.js); ?look=0: v34's look
 // polish 3, ?look=31: occk 1 and occd 4. At 3/4 views (imix 712/342) the near rim's inner wall faces the camera and was only
 // darkened to 15%: it showed as a light strip between the front edge and the back of the lens opening, a double outline where
 // the real rim is one solid black band. Fully darkened over 4 mm it reads as one band.
@@ -125,7 +125,7 @@ function innerWallOcclusion(p, n, lenses) {
 // outer edge) mirror the room at up to 100% by Fresnel, so they showed as thin bright white lines along the bridge and round
 // the rims (laptop clip kmix 403/428). What such a surface really mirrors is the frame itself, the lens and the face next to
 // it, so the real frame stays black there. Edge-on reflections are scaled down to GRAZE. ?gz= sets it (1 = off).
-const GRAZE = +(new URLSearchParams(location.search).get('gz') ?? (+(new URLSearchParams(location.search).get('look') ?? 0) >= 30 ? .3 : 1));
+const GRAZE = +(new URLSearchParams(location.search).get('gz') ?? (LOOK_T >= 30 ? .3 : 1));
 // multiplies the room light reflected by the material with the geometry's `occ` attribute
 function occlude(m) {
   m.onBeforeCompile = sh => {
@@ -303,7 +303,7 @@ export function buildTomFord() {
   // so the room's bright parts (HDR) come out as thin streaks on the rounded bevels and the flat faces stay dark.
   // Default / ?m28=1: v28 materials; ?look=29: these. Test: ?br= base roughness, ?bs= base specular, ?cr= coat roughness, ?ai= room strength.
   // round 2 is off by default until checked live: ?look=29 turns all of it on (materials, lens, room, black floor, exposure)
-  const MQ = new URLSearchParams(location.search), LOOK = +(MQ.get('look') ?? 0), M28 = !(LOOK === 29 || LOOK === 30) || MQ.get('m28') === '1', L30 = LOOK === 30;   // look=31 keeps v31's materials
+  const MQ = new URLSearchParams(location.search), LOOK = LOOK_T, M28 = !(LOOK === 29 || LOOK === 30) || MQ.get('m28') === '1', L30 = LOOK === 30;   // look=31 keeps v31's materials
   // polish 3 (?look=30): base specular .2 and room strength 1. Physically the black acetate is one glossy surface: look=29's full
   // base specular under the clear coat mirrored the room twice, a grey sheen over the whole front. Frame median brightness on
   // the laptop clip (real 19-30) was 44-58 with look=29.
