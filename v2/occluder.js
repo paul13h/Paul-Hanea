@@ -38,7 +38,19 @@ export function initOcc({ THREE, head, faceGeo, glasses, occMat, QS }) {
   // kmix 576/584). The real arm looks ~20% thinner there only because Paul's lenses are minus prescription lenses (the face edge seen
   // through the lens is ~4 mm further in than outside it, imix 742); a shop frame with plano lenses shows the arm at full thickness.
   // Not default yet: at iPhone yaw -45 (imix 342/346) our far arm crosses the middle of the lens where the real one runs near the top.
-  if (mode) lensMask(QS.get('olm') !== '0');
+  // olm=0 now keeps the mask and shows the faint through-lens copies (tomford.js); olm=hard: the old fully drawn arm
+  const olm = QS.get('olm');
+  if (mode) lensMask(olm !== 'hard');
+  const inMeshes = Object.values(glasses.temples).flatMap(t => t.children[0].userData.inLens || []);
+  let inOn = false; const inLens = on => { inOn = on; for (const m of inMeshes) m.visible = on; };
+  if (mode) inLens(olm === '0');
+  // the through-lens arm fades out between OLY0 and OLY1 degrees of turn: at stronger turns (iPhone imix 342/346 at 45, kmix 784 at 43)
+  // our far arm crossed the far lens lower and steeper than the real one, a pose error there (the same arms line up at 29-33 deg)
+  const OLY0 = +(QS.get('oly0') ?? 32), OLY1 = +(QS.get('oly1') ?? 38);
+  // yaw as app.js yawOf: the head's forward direction in camera coordinates (R = quaternion x, y, z, w)
+  const inFade = ([x, y, z, w]) => { if (!inOn || !inMeshes.length) return; const fx = 2 * (x * z + w * y), fz = 1 - 2 * (x * x + y * y);
+    const yaw = Math.abs(Math.atan2(fx, fz)) * 57.3, f = Math.max(0, Math.min(1, (OLY1 - yaw) / (OLY1 - OLY0)));
+    for (const m of [].concat(inMeshes[0].material)) m.opacity = m.userData.op0 * f; for (const m of inMeshes) m.visible = f > 0; };
   if (QS.has('ocv')) {
     const m = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ color: 0x00ff40, transparent: true, opacity: .28, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
     m.renderOrder = 20; m.frustumCulled = false; head.add(m);
@@ -77,6 +89,7 @@ export function initOcc({ THREE, head, faceGeo, glasses, occMat, QS }) {
     const ux = 2 * (iy * pz - iz * py), uy = 2 * (iz * px - ix * pz), uz = 2 * (ix * py - iy * px);
     const cx = px + qw * ux + (iy * uz - iz * uy), cy = py + qw * uy + (iz * ux - ix * uz), cz = pz + qw * uz + (ix * uy - iy * ux);
     const dx = cx - noseC[0], dy = cy - noseC[1], dz = cz - noseC[2], s = dx / Math.hypot(dx, dy, dz);   // ~ sin(yaw), + = camera on +x
+    inFade(R);
     const p = faceGeo.attributes.position;
     for (const n of nose) {
       // away: how far this vertex is on the side of the nose turned away from the camera; only below the frame's bridge
@@ -89,6 +102,6 @@ export function initOcc({ THREE, head, faceGeo, glasses, occMat, QS }) {
     p.needsUpdate = true;
   }
   // test tools: change the parameters and redo the last frame (several variants from one tracking run)
-  const set = o => { Object.assign(P, o); for (const k in o) if (k in SK) SK[k] = o[k]; if (o.skull !== undefined) skull.visible = !!o.skull; if (o.lensMask !== undefined) lensMask(!!o.lensMask); if (last) frame(...last); };
+  const set = o => { Object.assign(P, o); for (const k in o) if (k in SK) SK[k] = o[k]; if (o.skull !== undefined) skull.visible = !!o.skull; if (o.lensMask !== undefined) lensMask(!!o.lensMask); if (o.inLens !== undefined) inLens(!!o.inLens); if (last) frame(...last); };
   return { mode, build, frame, set, P };
 }

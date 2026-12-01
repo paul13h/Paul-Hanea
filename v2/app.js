@@ -382,7 +382,7 @@ const YAW_KNEE = +(QS.get('yk') ?? 22), YAW_GAIN = +(QS.get('yg') ?? .55);
 // SCAN_DZ (?sdz, test): scale the scanned face's depth. 1.1 fits the landmarks a little better on the laptop (median PnP error
 // fl 2.57 -> 2.45 px, kmix 1.90 -> 1.73) but worse on the iPhone (3.47 -> 3.69), and the fit then seats the front 5-8 mm lower
 // straight on and makes the arms 16 mm longer: clearly worse, keep 1.
-const EAR_DET = +(QS.get('ed') ?? 1), ED_ON = +(QS.get('edk') ?? 35), SCAN_DZ = +(QS.get('sdz') ?? 1);
+const YAW_CAM = +(QS.get('ybc') ?? 0); const EAR_DET = +(QS.get('ed') ?? 1), ED_ON = +(QS.get('edk') ?? 35), SCAN_DZ = +(QS.get('sdz') ?? 1);
 // test only (off by default): extra look-down pitch below PITCH_KNEE, as v21 tried (pivots at the bridge anchor, so it also lifts the ears)
 const PITCH_KNEE = +(QS.get('pk') ?? 3), PITCH_GAIN = +(QS.get('pg') ?? 0);
 const resetFilters = () => { rotF.reset(); zF.reset(); axF.reset(); ayF.reset(); pose = null; };
@@ -443,7 +443,11 @@ function track(lms, w, h, tMs) {
   let Rs = rotF.filter(pose.R, dt); const z = zF.filter(pose.t[2], dt), Rn = Rs;
   // Face tracking under-reads strong turns (the far side of the face is hidden), so add back part of the missing turn.
   const yw = yawOf(Rs), over = Math.abs(yw) - YAW_KNEE;
-  if (over > 0) Rs = q.norm(q.mul(Rs, q.fromVec([0, Math.sign(yw) * YAW_GAIN * over / 57.3, 0])));
+  // YAW_CAM (?ybc=1, test): add the missing turn about the camera's vertical axis instead of the head's own up axis. With the head
+  // pitched (iPhone imix 342/346: pitch -24) the head-axis boost also adds ~4 deg of roll (raw 7.3 -> 11.5). ybc=1 moves the front
+  // there (by eye a little closer to the real frame at imix 342/346, about the same at 420/660/712, unverified in profile); it does
+  // not fix the far arm seen through the far lens at 342/346.
+  if (over > 0) { const b = q.fromVec([0, Math.sign(yw) * YAW_GAIN * over / 57.3, 0]); Rs = q.norm(YAW_CAM ? q.mul(b, Rs) : q.mul(Rs, b)); }
   if (PITCH_GAIN) { const f = q.rot(Rs, [0, 0, 1]), below = PITCH_KNEE - Math.atan2(f[1], Math.hypot(f[0], f[2])) * 57.3;
     if (below > 0) Rs = q.norm(q.mul(Rs, q.fromVec([PITCH_GAIN * below / 57.3, 0, 0]))); }
   // Anchor: tied to the nose bridge and inner eye corners, so the frame cannot slide on the face

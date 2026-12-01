@@ -176,6 +176,8 @@ const QT = new URLSearchParams(location.search), EAR_END = +(QT.get('ee') ?? 2),
 // next to the real arm (iPhone imix 330/342/420/432, laptop kmix 576/784) the band behind the T is ~40/43/52 px (real/0.9/2.9) at
 // the same scale; the arm's top edge and its ear end are unchanged. ?ahk=2.9 gives the old arm.
 const ARM_HK = +(QT.get('ahk') ?? .9);
+// ?olm=0 (test) only: how much of the far arm the lens lets through (opacity), and the offset of its two soft copies (mm)
+const LENS_T = Math.min(.99, +(QT.get('olt') ?? .85)), LENS_SOFT = +(QT.get('ols') ?? .3);
 // FD (?fd, mm): total depth of the front (back face to front face, bevels included). The back face stays where it rests on the
 // nose; the front face, the T and the start of the arm move with it. FRONT_DZ: how far the front face moves back.
 const FD = +(QT.get('fd') ?? 5), FRONT_DZ = FD - 6;   // v33 (tfshape): 5 mm, was 6 (?fd=6 for the old front)
@@ -230,6 +232,12 @@ function temple(side, mats) {
   const grp = new THREE.Group(), geo = buildArm({ side, L: 6, open: .15, rel: .25 });
   const arm = new THREE.Mesh(geo.arm, [mats.acetate, mats.shade]); arm.renderOrder = 3; grp.add(arm);
   const line = new THREE.Mesh(geo.line, mats.metal); line.renderOrder = 3; grp.add(line);
+  // the arm as seen through the lens (?olm=0, switched on by occluder.js): two faint flat-dark copies drawn only inside the lens
+  // shapes, 0.3 mm above and below the arm, so it reads lower in contrast and slightly soft there, like an arm seen through a real lens
+  const inLens = [];
+  if (mats.inLens) for (const dy of [-LENS_SOFT, LENS_SOFT]) {
+    const a = new THREE.Mesh(geo.arm, mats.inLens); a.position.y = dy; a.renderOrder = 3; a.visible = false; grp.add(a); inLens.push(a);
+  }
   // the side of the head and the ear below the arm (invisible, depth only): seen from below, as when looking up,
   // they hide the back half of the arm like on Paul's real frame; from the side or from above they are below the arm
   // and hide nothing. Hangs 4 mm under the arm, from 48 mm behind the hinge, 14 mm towards the head to 5 mm outside it.
@@ -241,7 +249,7 @@ function temple(side, mats) {
   // the ear. Seen from the side the arm goes behind the ear there, as on the real frame, instead of being drawn over it.
   const ear = new THREE.Mesh(new THREE.CircleGeometry(1, 40), occ); ear.scale.set(15, 30, 1); ear.rotation.y = Math.PI / 2; ear.renderOrder = -2;
   if (!/[?&]eo=0/.test(location.search)) grp.add(ear);
-  grp.userData = { side, arm, line, ear, key: '' };
+  grp.userData = { side, arm, line, ear, inLens, key: '' };
   return grp;
 }
 
@@ -260,6 +268,7 @@ function setArmEnd(temples, tees, earAll) {
     if (key !== u.key) {
       const geo = buildArm(f); u.arm.geometry.dispose(); u.line.geometry.dispose();
       u.arm.geometry = geo.arm; u.line.geometry = geo.line; u.key = key;
+      for (const m of u.inLens) m.geometry = geo.arm;
     }
     const g = u.arm.geometry, c = g.attributes.color, d = g.userData.dist;
     // v20: the arm ends where it meets the ear: it fades out over the last few mm (EAR_FADE) and the ear hides it from there on,
@@ -295,6 +304,15 @@ export function buildTomFord() {
   // through a lens you see your own temple, never the arm (it runs behind the head's side):
   // the lens shapes mark the stencil, and the arms are not drawn where it is marked
   for (const m of [armAcetate, armShade, armMetal]) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
+  // ?olm=0: the arm drawn only inside the lens shapes, faint and soft (LENS_T: its opacity where the two soft copies overlap; 0.85
+  // matches the real arm seen through Paul's lenses: iPhone imix 408/420/712 real 64-76 vs ours 71-75, laptop kmix 576/584 35-38 vs 42)
+  // Plain dark colour, no reflections: through a lens the arm reads as a flat dark band (iPhone imix 420/712, laptop kmix 576/584);
+  // with the glossy materials made faint only their highlights were left (two thin grey lines)
+  // (no silver line: through the lens you see the arm's inner side). userData.op0: full opacity, faded by occluder.js at strong turns
+  const inLens = [0x101012, 0x0c0c0e].map(col => new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false,
+    vertexColors: true, opacity: 1 - Math.sqrt(1 - LENS_T), stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc,
+    stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp }));
+  for (const m of inLens) m.userData.op0 = m.opacity;
   const maskMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
   const root = new THREE.Group(), front = new THREE.Group(); root.add(front);
 
@@ -324,7 +342,7 @@ export function buildTomFord() {
   const temples = {};
   for (const [n, s] of [['L', -1], ['R', 1]]) {
     const pivot = new THREE.Group(); pivot.position.set(s * SPEC.hingeX, SPEC.hingeY, SPEC.hingeZ + wrapZ(SPEC.hingeX) * 0); root.add(pivot);
-    pivot.add(temple(s, { acetate: armAcetate, metal: armMetal, shade: armShade })); temples[n] = pivot;
+    pivot.add(temple(s, { acetate: armAcetate, metal: armMetal, shade: armShade, inLens })); temples[n] = pivot;
   }
   return { root, front, temples, lenses: LENS, materials: { acetate: fm.material, metal, gold, lensMat }, setArmEnd: ear => setArmEnd(temples, tees, ear) };
 }
