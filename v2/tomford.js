@@ -192,6 +192,15 @@ const ARM_TIP = QT.get('atip') !== '0';
 // of the T shows even at 3/4).
 const TQ = QT.get('tq') !== '0', T_W = TQ ? 1.2 : .9, T_H = TQ ? 5.4 : 4.8, T_STEM = TQ ? 1.1 : 1.0;
 const tZ = x => (TQ && Math.abs(x) < 70 ? .25 : .55) + FRONT_DZ;   // T centre in front of wrapZ (T is 0.5 mm thick)
+// the stem with TQ: 0.1 mm proud of the acetate all the way, so it follows the front's rounded outer edge (bevel BV x BT from
+// x 69.5 to the edge at 70.4) round the corner to its side, where the arm's line starts; before, its end stood ~1.1 mm off the edge
+const T_EDGE = 70.25;   // the outline's edge at the T's height (70.2-70.35 before smoothing)
+const T_XS = TQ ? [66.9, 67.8, 68.7, 69.2, 69.6, 69.95, 70.15, 70.25] : [66.9, 67.8, 68.7, 69.6, 70.5];
+const tStemZ = x => {
+  if (!TQ) return wrapZ(x) + .55 + FRONT_DZ;
+  const e = T_EDGE - BV, t = Math.min(1, Math.max(0, (x - e) / BV));
+  return wrapZ(x) + FRONT_DZ + .4 + .35 - BT * (1 - Math.sqrt(1 - t * t));
+};
 function tCross() {
   if (!TQ) return new THREE.BoxGeometry(.9, 4.8, .5);
   const w = T_W / 2, h = T_H / 2, r = .3, sh = new THREE.Shape();
@@ -289,7 +298,9 @@ function setArmEnd(temples, tees, earAll) {
     // the T: its stem runs round the corner from the crossbar to where the arm's line starts, sloping like the arm, so
     // crossbar, stem and line read as one straight T with a long stem, as on the real frame seen from the side
     const yEdge = SPEC.hingeY + armSection(0, 1, { L: 0, rel: 0 }).mid + LINE_OFF + L * Math.tan(rel), [cross, stem] = tees[side < 0 ? 'L' : 'R'];
-    const pts = [66.9, 67.8, 68.7, 69.6, 70.5].map(x => new THREE.Vector3(side * x, yEdge + (wrapZ(x) - wrapZ(70.4)) * Math.tan(rel), wrapZ(x) + tZ(x)));
+    // TQ: half the old slope. With the full slope (stem in the plane of the arm's line) it drooped ~1 mm seen from the front, where
+    // Paul's frame shows it level (IMG_1410); level, it kinked into the arm's line at 3/4 (IMG_1411 shows them nearly in line)
+    const pts = T_XS.map(x => new THREE.Vector3(side * x, yEdge + (TQ ? .5 : 1) * (wrapZ(x) - wrapZ(TQ ? T_EDGE : 70.4)) * Math.tan(rel), tStemZ(x)));
     const sw = sweep(new THREE.CatmullRomCurve3(pts), 0, 1, 12, () => [T_STEM, LINE_D, 0, 0], new THREE.Vector3(0, 1, 0));
     stem.geometry.dispose(); stem.geometry = new THREE.BufferGeometry(); stem.geometry.setAttribute('position', new THREE.Float32BufferAttribute(sw.pos, 3));
     stem.geometry.setIndex(sw.idx); stem.geometry.computeVertexNormals(); stem.position.y = 0;
