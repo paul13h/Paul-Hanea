@@ -33,7 +33,9 @@ for run in runs:
         if i < int(os.environ.get('START', 262)) or i > int(os.environ.get('END', 10**6)) or not r.get('lens') or not os.path.exists(p) or abs(r['yaw']) > 12: continue
         try: a = np.asarray(Image.open(p).convert('RGB')).astype(int); b = np.asarray(Image.open(f'{D}/{clip}/{i:04d}.jpg').convert('RGB')).astype(int)
         except Exception: skipped.append(i); continue
-        (lx, ly), (rx, ry) = r['lens']; sep = np.hypot(rx - lx, ry - ly); px = sep / 71; d = []
+        (lx, ly), (rx, ry) = r['lens']
+        if not np.isfinite([lx, ly, rx, ry]).all(): continue   # glasses hidden (gates): no lens position
+        sep = np.hypot(rx - lx, ry - ly); px = sep / 71; d = []
         for cx, cy in ((lx, ly), (rx, ry)):
             x0, x1, ya, yb = int(cx - 6), int(cx + 6), int(cy + 0.5 * px), int(cy + 30 * px)
             if yb >= a.shape[0]: continue
