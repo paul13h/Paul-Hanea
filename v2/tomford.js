@@ -102,7 +102,15 @@ function frontGeo(fg, lenses) {
 // visible on the laptop clip under the ceiling light). Per vertex: how much the normal points to the lens centre, within 1.6 mm
 // of the lens outline -> less reflected room light (occ, used by occlude() below); the same, weaker, for faces turned down.
 // ?occk=0 turns it off.
-const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? .85);
+const LOOK_T = +(new URLSearchParams(location.search).get('look') ?? 32);   // default look=32 (app.js); ?look=0: v34's look
+// polish 3, ?look=31: occk 1 and occd 4. At 3/4 views (imix 712/342) the near rim's inner wall faces the camera and was only
+// darkened to 15%: it showed as a light strip between the front edge and the back of the lens opening, a double outline where
+// the real rim is one solid black band. Fully darkened over 4 mm it reads as one band.
+const OCC_K = +(new URLSearchParams(location.search).get('occk') ?? (LOOK_T === 31 || LOOK_T === 32 ? 1 : .85));
+// OCC_D: how far from the lens outline (mm) the inner wall counts. Polish 3 (?look=30): 2.6. At 1.6 the rounded edge where the
+// lower rim's front face turns into the lens opening still mirrored the ceiling: a bright white streak along the inside of the
+// lower rim (laptop clip kmix 403/428) that the real frame does not show. ?occd= sets it.
+const OCC_D = +(new URLSearchParams(location.search).get('occd') ?? (LOOK_T === 31 || LOOK_T === 32 ? 4 : LOOK_T >= 30 ? 2.6 : 1.6));
 function innerWallOcclusion(p, n, lenses) {
   const out = new Float32Array(p.count).fill(1); if (!OCC_K) return out;
   const L = lenses.map(c => {
@@ -116,20 +124,26 @@ function innerWallOcclusion(p, n, lenses) {
     // faces turned down (underside of the bridge and of the rims) look at the nose and cheeks, not at the room either
     if (n.getY(i) < 0) out[i] = 1 - .6 * OCC_K * Math.min(1, -n.getY(i) * 1.4);
     const x = p.getX(i), y = p.getY(i), l = L[x < 0 ? 0 : 1], dx = x - l.cx, dy = y - l.cy, rr = Math.hypot(dx, dy) || 1;
-    const d = Math.abs(rr - l.r[Math.round((Math.atan2(dy, dx) / Math.PI + 1) * 360) % 720]); if (d > 1.6) continue;
+    const d = Math.abs(rr - l.r[Math.round((Math.atan2(dy, dx) / Math.PI + 1) * 360) % 720]); if (d > OCC_D) continue;
     const s = -(n.getX(i) * dx + n.getY(i) * dy) / rr; if (s <= 0) continue;
-    out[i] = Math.min(out[i], 1 - OCC_K * Math.min(1, s) * Math.min(1, (1.6 - d) / .6));
+    out[i] = Math.min(out[i], 1 - OCC_K * Math.min(1, s) * Math.min(1, (OCC_D - d) / .6));
   }
   return out;
 }
+// GRAZE (polish 3, ?look=30: .3): surfaces seen edge-on (inner walls of the lens openings, the sides of the bridge, the rim's
+// outer edge) mirror the room at up to 100% by Fresnel, so they showed as thin bright white lines along the bridge and round
+// the rims (laptop clip kmix 403/428). What such a surface really mirrors is the frame itself, the lens and the face next to
+// it, so the real frame stays black there. Edge-on reflections are scaled down to GRAZE. ?gz= sets it (1 = off).
+const GRAZE = +(new URLSearchParams(location.search).get('gz') ?? (LOOK_T >= 30 ? .3 : 1));
 // multiplies the room light reflected by the material with the geometry's `occ` attribute
 function occlude(m) {
   m.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float occ; varying float vOcc;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOcc = occ;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOcc;').replace('#include <aomap_fragment>',
-      '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc; reflectedLight.indirectSpecular *= vOcc;\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= vOcc;\n#endif');
+      '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc; reflectedLight.indirectSpecular *= vOcc;\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= vOcc;\n#endif' +
+      (GRAZE < 1 ? `\n{ float gz = mix(${GRAZE.toFixed(3)}, 1., smoothstep(.05, .45, abs(dot(geometryNormal, geometryViewDir))));\nreflectedLight.indirectSpecular *= gz;\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= gz;\n#endif\n}` : ''));
   };
-  m.customProgramCacheKey = () => 'occ'; return m;
+  m.customProgramCacheKey = () => 'occ' + GRAZE; return m;
 }
 const v2 = a => a.map(p => new THREE.Vector2(p[0], p[1]));
 // The outline and lenses were traced from photos pixel by pixel: their edges are staircases (steps of 0.14 mm), which the
@@ -333,15 +347,42 @@ function setArmEnd(temples, tees, earAll) {
 }
 
 export function buildTomFord() {
-  const acetate = new THREE.MeshPhysicalMaterial({ color: 0x0a0a0b, roughness: .22, metalness: 0, clearcoat: 1, clearcoatRoughness: .025, envMapIntensity: .55 });   // glossy black, like the real frame
-  // polished silver: a little emissive so it stays bright silver like the real T instead of mirroring the skin (pinkish)
-  const metal = new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: .16, envMapIntensity: 1.0, emissive: 0x3c3d40 });
+  // v29 (polish 2): the real acetate is black with sharp, bright streaks along the rim bevels (IMG_1403/1410/1411), not a grey
+  // sheen. v28 had one glossy layer at roughness .22 over the whole frame at 55% of the room light: a soft grey film everywhere.
+  // Now: a dim, rougher base (specular .35, roughness .35) under a sharp clear coat (roughness .015) at the room's full strength,
+  // so the room's bright parts (HDR) come out as thin streaks on the rounded bevels and the flat faces stay dark.
+  // Default / ?m28=1: v28 materials; ?look=29: these. Test: ?br= base roughness, ?bs= base specular, ?cr= coat roughness, ?ai= room strength.
+  // round 2 is off by default until checked live: ?look=29 turns all of it on (materials, lens, room, black floor, exposure)
+  const MQ = new URLSearchParams(location.search), LOOK = LOOK_T, M28 = !(LOOK === 29 || LOOK === 30) || MQ.get('m28') === '1', L30 = LOOK === 30;   // look=31 keeps v31's materials
+  // polish 3 (?look=30): base specular .2 and room strength 1. Physically the black acetate is one glossy surface: look=29's full
+  // base specular under the clear coat mirrored the room twice, a grey sheen over the whole front. Frame median brightness on
+  // the laptop clip (real 19-30) was 44-58 with look=29.
+  const acetate = M28 ? new THREE.MeshPhysicalMaterial({ color: 0x0a0a0b, roughness: .22, metalness: 0, clearcoat: 1, clearcoatRoughness: .025, envMapIntensity: .55 })
+    : new THREE.MeshPhysicalMaterial({ color: 0x060607, roughness: +(MQ.get('br') ?? .3), specularIntensity: +(MQ.get('bs') ?? (L30 ? .2 : 1)), metalness: 0, clearcoat: 1, clearcoatRoughness: +(MQ.get('cr') ?? .015), envMapIntensity: +(MQ.get('ai') ?? (L30 ? 1 : 1.3)) });
+  // polished silver: a little emissive so it stays bright silver like the real T instead of mirroring the skin (pinkish).
+  // v29: smoother (.08) and less emissive, so it shows the room's highlights like the real T's; the crossbar is rounded (below)
+  const metal = M28 ? new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: .16, envMapIntensity: 1.0, emissive: 0x3c3d40 })
+    : new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 1, roughness: +(MQ.get('tr') ?? .08), envMapIntensity: 1.15, emissive: 0x26272a });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd9b46c, metalness: 1, roughness: .2 });   // kept for other colourways; this one has silver T's
-  const lensMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: .04, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: .18 });
+  // v29 lens: anti-reflection coated, as on Paul's frame (green-tinted reflections in IMG_1410). Straight on it reflects ~0.8%
+  // (greenish), at grazing angles up to ~half (slightly purple), on top of the usual Fresnel rise. v28 reflected a flat 0.7% of
+  // the 8-bit room; a plain 2% (round 1 test) put a green haze over the eyes. ?lr= strength, ?lr=0 / ?m28=1 old lens.
+  const LR = M28 ? 0 : +(MQ.get('lr') ?? 1);
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: LR ? .05 : .04, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: LR || .18 });
+  if (LR) { lensMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+    { float fr = pow(1. - saturate(abs(dot(geometryNormal, geometryViewDir))), 3.);
+      reflectedLight.indirectSpecular *= mix(vec3(.15, .24, .17), vec3(.5, .45, .56), fr); }`); }; lensMat.customProgramCacheKey = () => 'arlens'; }
   // same finish as the front: on Paul's real frame the arms catch the light just like the front does
-  const armAcetate = acetate.clone(); armAcetate.envMapIntensity = +(new URLSearchParams(location.search).get('ae') ?? .5); armAcetate.vertexColors = true; armAcetate.transparent = true;
-  const armMetal = metal.clone(); armMetal.emissive.setHex(0x6a6b6e);   // the line on the arm faces sideways and caught less light than the T: on the real arm it stands out as brightly
+  const armAcetate = acetate.clone(); armAcetate.envMapIntensity = +(MQ.get('ae') ?? (M28 ? .5 : acetate.envMapIntensity * .9)); armAcetate.vertexColors = true; armAcetate.transparent = true;
+  const armMetal = metal.clone(); armMetal.emissive.setHex(M28 ? 0x6a6b6e : 0x4a4b4e);   // the line on the arm faces sideways and caught less light than the T: on the real arm it stands out as brightly
   const armShade = armAcetate.clone(); armShade.envMapIntensity = .08; armShade.clearcoat = .3;
+  if (GRAZE < 1) { armAcetate.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+    { float gz = mix(${GRAZE.toFixed(3)}, 1., smoothstep(.05, .45, abs(dot(geometryNormal, geometryViewDir))));
+      reflectedLight.indirectSpecular *= gz;
+      #ifdef USE_CLEARCOAT
+      clearcoatSpecularIndirect *= gz;
+      #endif
+    }`); }; armAcetate.customProgramCacheKey = () => 'armgz' + GRAZE; }   // the arms' top and bottom edges, seen edge-on (GRAZE)
   // through a lens you see your own temple, never the arm (it runs behind the head's side):
   // the lens shapes mark the stencil, and the arms are not drawn where it is marked
   for (const m of [armAcetate, armShade, armMetal]) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
@@ -365,7 +406,8 @@ export function buildTomFord() {
   const fg = new THREE.ExtrudeGeometry(shape, { depth: FD - 2 * BT, bevelEnabled: true, bevelThickness: BT, bevelSize: BV, bevelOffset: -BV, bevelSegments: 5, curveSegments: 6, steps: 1 });
   fg.translate(0, 0, -5.6 + BT);   // back face at z -5.6
   const fm = new THREE.Mesh(frontGeo(fg, LENS), occlude(acetate.clone())); fm.renderOrder = 2; front.add(fm);
-  for (const c of LENS) { const m = new THREE.Mesh(lensGeo(c), lensMat); m.renderOrder = 6; front.add(m); const k = new THREE.Mesh(m.geometry, maskMat); k.renderOrder = 1; front.add(k); }
+  for (const c of LENS) { const m = new THREE.Mesh(lensGeo(c), lensMat); m.renderOrder = 6; m.visible = MQ.get('lens') !== '0'; front.add(m);   // ?lens=0: test only, no lens surface
+  const k = new THREE.Mesh(m.geometry, maskMat); k.renderOrder = 1; front.add(k); }
 
   // the silver T on both corners, as on Paul's frame (photo IMG_1410): the crossbar stands upright on the lens side, the stem
   // runs outwards to the corner, wraps round its outer edge and carries on along the arm (strip in temple()) as one line
